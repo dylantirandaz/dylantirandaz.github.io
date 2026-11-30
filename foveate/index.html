@@ -3,225 +3,133 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Prefix-KV Foveation — Layer-14 Grounding Probe</title>
-<meta name="description" content="Three-dimensional token-level inspection of all 28 decoder layers of Qwen2.5-VL-7B on an 8K scene and a 3-turn desktop session.">
+<title>Layer-14 Spatial Grounding · Qwen2.5-VL-7B</title>
 <script type="importmap">
 { "imports": { "three": "../earth/three.module.js", "three/addons/": "../earth/addons/" } }
 </script>
 <style>
-  @font-face {
-    font-family: 'Junicode';
-    src: url('../fonts/Junicode-Regular.woff2') format('woff2');
-    font-weight: 400; font-style: normal; font-display: swap;
-  }
-  @font-face {
-    font-family: 'Junicode';
-    src: url('../fonts/Junicode-Italic.woff2') format('woff2');
-    font-weight: 400; font-style: italic; font-display: swap;
-  }
-
-  :root {
-    --paper: #f4eee2;
-    --card: #faf6ed;
-    --ink: #2a2220;
-    --ink-soft: #6a5f57;
-    --ink-faint: #8e8278;
-    --rule: #d8cebc;
-    --vermilion: #b83724;
-    --ochre: #9c7228;
-    --pine: #1f6b48;
-    --serif: 'Junicode', 'Iowan Old Style', Georgia, serif;
-    --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
-  }
   * { box-sizing: border-box; }
   html, body {
     margin: 0; height: 100%; overflow: hidden;
-    background: var(--paper); color: var(--ink);
-    font-family: var(--serif);
+    background: #0a0a0b; color: #ededed;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
+    -webkit-user-select: none; user-select: none;
   }
-
-  /* Two-column museum plate layout: 3D drafting canvas + flat archival specimen rail */
-  .layout {
-    display: grid;
-    grid-template-columns: 1fr 330px;
-    height: 100vh;
-    width: 100vw;
-  }
-
-  .stage-wrap {
-    position: relative;
-    height: 100%;
-    overflow: hidden;
-    border-right: 1px solid var(--rule);
-  }
-  #gl {
-    position: absolute; inset: 0; width: 100%; height: 100%; display: block;
-    cursor: grab;
-  }
+  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; }
   #gl:active { cursor: grabbing; }
 
-  /* Quiet editorial masthead top-left inside canvas */
-  .masthead {
-    position: absolute; top: 18px; left: 22px; z-index: 5; pointer-events: none;
-    max-width: 560px;
+  /* Ultra-minimal floating typography — zero boxes, zero sidebars, zero pills */
+  .top {
+    position: fixed; top: 22px; left: 28px; right: 28px; z-index: 5;
+    display: flex; justify-content: space-between; align-items: baseline; gap: 20px;
+    pointer-events: none;
   }
-  .crumbs {
-    font-family: var(--mono); font-size: 11px; color: var(--ink-faint);
-    margin-bottom: 4px; pointer-events: auto;
+  .q {
+    font-size: clamp(13px, 1.35vw, 16px); font-weight: 450; color: #f4f4f5;
+    letter-spacing: -0.01em; max-width: 720px;
   }
-  .crumbs a { color: var(--ink-soft); text-decoration: none; border-bottom: 1px solid var(--rule); }
-  .crumbs a:hover { color: var(--ink); border-color: var(--ink); }
-  .masthead h1 {
-    margin: 0; font-family: var(--serif); font-weight: 400;
-    font-size: clamp(22px, 2.5vw, 31px); line-height: 1.08; letter-spacing: -0.01em;
-    color: var(--ink);
+  .q span { color: #71717a; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; margin-right: 10px; }
+  .nav {
+    display: flex; gap: 18px; pointer-events: auto;
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
   }
-  .masthead p {
-    margin: 5px 0 0; font-family: var(--sans); font-size: 12.2px; color: var(--ink-soft);
-    line-height: 1.4;
+  .nav a, .nav button {
+    background: none; border: 0; padding: 0; color: #71717a; text-decoration: none;
+    cursor: pointer; font: inherit; transition: color .15s;
   }
+  .nav a:hover, .nav button:hover, .nav button.on { color: #f4f4f5; }
+  .nav button.on { text-decoration: underline; text-underline-offset: 5px; }
 
-  /* Minimal bottom drafting rail (borderless hairline tabs, zero pills) */
-  .controls {
-    position: absolute; left: 22px; right: 22px; bottom: 16px; z-index: 6;
-    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
-    padding-top: 9px; border-top: 1px solid var(--rule);
-    background: linear-gradient(transparent, var(--paper) 28%);
-    font-family: var(--mono); font-size: 11.5px;
+  /* Single clean bottom timeline track — literally 1 row */
+  .bottom {
+    position: fixed; left: 28px; right: 28px; bottom: 22px; z-index: 6;
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 18px;
+    padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.11);
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
   }
-  .tabs { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
-  .tab {
-    background: none; border: 0; border-bottom: 1.5px solid transparent;
-    padding: 3px 0; cursor: pointer; font-family: var(--mono); font-size: 11.5px;
-    color: var(--ink-soft); transition: color .14s, border-color .14s;
+  .track {
+    display: flex; align-items: center; gap: 14px; flex: 1 1 360px; max-width: 560px;
   }
-  .tab:hover { color: var(--ink); }
-  .tab.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--vermilion); }
-  .tab.action { color: var(--vermilion); font-weight: 600; }
-  .tab.action:hover { border-bottom-color: var(--vermilion); }
+  .play {
+    background: none; border: 1px solid rgba(255, 255, 255, 0.22); color: #f4f4f5;
+    font: inherit; padding: 4px 11px; border-radius: 3px; cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .play:hover { border-color: #fff; background: rgba(255, 255, 255, 0.06); }
+  input[type="range"] {
+    flex: 1; appearance: none; height: 2px; background: rgba(255, 255, 255, 0.22);
+    outline: none; cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    appearance: none; width: 12px; height: 12px; border-radius: 50%;
+    background: #ffffff; cursor: pointer;
+  }
+  .layer-stat { min-width: 190px; font-variant-numeric: tabular-nums; color: #a1a1aa; }
+  .layer-stat b { color: #ffffff; font-weight: 600; }
 
-  .scrub {
-    display: flex; align-items: center; gap: 9px; color: var(--ink-soft);
-    font-variant-numeric: tabular-nums;
+  .verdict {
+    display: flex; gap: 22px; align-items: baseline; font-variant-numeric: tabular-nums;
+    font-size: 12px; color: #a1a1aa;
   }
-  .scrub input[type="range"] {
-    width: 138px; accent-color: var(--vermilion); cursor: pointer;
-  }
+  .verdict b { font-weight: 600; }
+  .v-bad b { color: #f87171; }
+  .v-ok b { color: #4ade80; }
 
-  /* Flat archival right specimen rail */
-  .rail {
-    background: var(--card);
-    padding: 20px 20px 18px;
-    display: flex; flex-direction: column; gap: 14px;
-    overflow-y: auto;
-    font-family: var(--sans);
+  /* Subtle 2D tick strip directly under the range input marking Layer 14 */
+  .slider-box { position: relative; flex: 1; display: flex; align-items: center; }
+  .l14-tick {
+    position: absolute; left: 51.85%; top: -7px; width: 1px; height: 16px;
+    background: #f59e0b; pointer-events: none;
   }
-  .rail-k {
-    font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em;
-    text-transform: uppercase; color: var(--ink-faint);
+  .l14-lbl {
+    position: absolute; left: 51.85%; top: -21px; transform: translateX(-50%);
+    font-size: 9.5px; color: #f59e0b; pointer-events: none; white-space: nowrap;
   }
-  .rail-title {
-    font-family: var(--serif); font-size: 20px; line-height: 1.15;
-    margin: 2px 0 0; color: var(--ink);
-  }
-  .rail-q {
-    margin: 0; font-family: var(--serif); font-style: italic; font-size: 15.5px;
-    line-height: 1.38; color: var(--ink);
-    padding-left: 10px; border-left: 2px solid var(--rule);
-  }
-  .rule { height: 1px; background: var(--rule); margin: 0; border: 0; }
-
-  /* Flat microscopy crop plates */
-  .plates { display: flex; flex-direction: column; gap: 11px; }
-  .plate {
-    border: 1px solid var(--rule); background: var(--paper); padding: 7px;
-  }
-  .plate img {
-    width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block;
-    border: 1px solid rgba(42, 34, 32, 0.14);
-  }
-  .plate-cap {
-    display: flex; justify-content: space-between; align-items: baseline; gap: 6px;
-    margin-top: 6px; font-family: var(--mono); font-size: 10.8px;
-    font-variant-numeric: tabular-nums;
-  }
-  .plate-ans {
-    font-family: var(--mono); font-size: 11.5px; font-weight: 600; margin-top: 2px;
-  }
-  .ok { color: var(--pine); }
-  .bad { color: var(--vermilion); }
-  .soft { color: var(--ink-soft); }
-
-  /* Clean data table */
-  .tbl {
-    width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px;
-    font-variant-numeric: tabular-nums;
-  }
-  .tbl th, .tbl td {
-    padding: 5px 0; border-bottom: 1px solid var(--rule); text-align: left;
-  }
-  .tbl th { font-weight: 500; color: var(--ink-faint); font-size: 10px; }
-  .tbl td.num, .tbl th.num { text-align: right; }
-  .tbl tr.hl td { font-weight: 600; color: var(--ink); }
-
-  .note {
-    margin: 0; font-size: 11.8px; line-height: 1.5; color: var(--ink-soft);
-  }
-  .legend-row {
-    display: flex; gap: 12px; align-items: center; font-family: var(--mono); font-size: 10.5px; color: var(--ink-soft);
-  }
-  .sw { display: inline-block; width: 9px; height: 9px; vertical-align: -1px; margin-right: 4px; }
 
   #load {
-    position: fixed; inset: 0; z-index: 30; background: var(--paper);
+    position: fixed; inset: 0; z-index: 20; background: #0a0a0b;
     display: flex; align-items: center; justify-content: center;
-    font-family: var(--mono); font-size: 12px; color: var(--ink-soft);
-    transition: opacity .35s;
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #71717a;
   }
 
-  @media (max-width: 900px) {
-    .layout { grid-template-columns: 1fr; grid-template-rows: 62vh 38vh; }
-    .stage-wrap { border-right: 0; border-bottom: 1px solid var(--rule); }
-    .masthead h1 { font-size: 20px; }
+  @media (max-width: 760px) {
+    .top { top: 14px; left: 16px; right: 16px; flex-direction: column; gap: 8px; }
+    .bottom { left: 16px; right: 16px; bottom: 14px; gap: 10px; }
+    .verdict { gap: 12px; font-size: 11px; }
   }
 </style>
 </head>
 <body>
-<div id="load">loading 28-layer tensor data…</div>
+<div id="load">loading…</div>
+<canvas id="gl"></canvas>
 
-<div class="layout">
-  <div class="stage-wrap">
-    <canvas id="gl"></canvas>
-
-    <header class="masthead">
-      <div class="crumbs">
-        <a href="../">dylantirandaz.com</a> / <a href="https://github.com/dylantirandaz/self-foveating-vlm" target="_blank" rel="noopener">self-foveating-vlm</a>
-      </div>
-      <h1>Prefix-KV Foveation</h1>
-      <p id="sub-caption">
-        All 28 decoder layers of Qwen2.5-VL-7B (7,840 token activations, H100). Drag to orbit; scroll to zoom.
-      </p>
-    </header>
-
-    <nav class="controls" aria-label="visualization controls">
-      <div class="tabs">
-        <button class="tab action" id="btn-play">Run sweep [space]</button>
-        <button class="tab on" data-view="stack">1. 28-layer stack</button>
-        <button class="tab" data-view="l02">2. l = 2 (FastV)</button>
-        <button class="tab" data-view="l14">3. l = 14 (onset)</button>
-        <button class="tab" data-view="desktop">4. 3-turn GUI</button>
-      </div>
-      <div class="scrub" id="scrub-wrap">
-        <button class="tab on" id="btn-all" style="font-size:11px;">all</button>
-        <input id="sl-layer" type="range" min="0" max="27" value="26" aria-label="Isolate decoder layer">
-        <span id="sl-readout" style="min-width:86px; text-align:right;">l = 0..27</span>
-      </div>
-    </nav>
+<div class="top">
+  <div class="q" id="q-text"></div>
+  <div class="nav">
+    <button class="on" id="sc-8k">8K Scene (28 layers)</button>
+    <button id="sc-4k">4K Times Square</button>
+    <a href="https://github.com/dylantirandaz/self-foveating-vlm" target="_blank" rel="noopener">code</a>
+    <a href="../">home</a>
   </div>
+</div>
 
-  <aside class="rail" id="rail"></aside>
+<div class="bottom">
+  <div class="track" id="track-8k">
+    <button class="play" id="btn-play">Play</button>
+    <div class="slider-box">
+      <div class="l14-lbl">l=14</div>
+      <div class="l14-tick"></div>
+      <input id="sl" type="range" min="0" max="27" step="0.05" value="2">
+    </div>
+    <div class="layer-stat" id="l-stat"></div>
+  </div>
+  <div class="track" id="track-4k" style="display:none; gap:10px;">
+    <button class="play" id="btn-4k-l2">Layer 2 (FastV)</button>
+    <button class="play" id="btn-4k-deep" style="border-color:#fff;">Layer 19–26 (Ours)</button>
+    <div class="layer-stat" id="l4k-stat" style="min-width:130px;"></div>
+  </div>
+  <div class="verdict" id="verdict"></div>
 </div>
 
 <script type="module">
@@ -229,74 +137,29 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const canvas = document.getElementById('gl');
-const stageWrap = canvas.parentElement;
-
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setClearColor(0xf4eee2, 1);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x0a0a0b, 1);
 
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 140);
-camera.position.set(-12.4, 8.2, 13.8);
+const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0.0, 7.6, 11.4);
 
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
-controls.dampingFactor = 0.07;
-controls.minDistance = 4.0;
-controls.maxDistance = 34;
-controls.target.set(-1.05, 2.75, 0.25);
+controls.dampingFactor = 0.06;
+controls.target.set(0.0, 0.65, 0.25);
+controls.minDistance = 4.5;
+controls.maxDistance = 24;
+controls.maxPolarAngle = Math.PI * 0.48;
 
-function onResize() {
-  const w = stageWrap.clientWidth, h = stageWrap.clientHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / Math.max(1, h);
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-}
-window.addEventListener('resize', onResize);
-onResize();
-
-// Soft studio daylight for crisp matte architectural form (zero neon glow)
-scene.add(new THREE.HemisphereLight(0xfffdf8, 0xd9cfc0, 1.05));
-const dirLight = new THREE.DirectionalLight(0xffffff, 0.72);
-dirLight.position.set(8, 16, 10);
-scene.add(dirLight);
-const fillLight = new THREE.DirectionalLight(0xf3ece0, 0.35);
-fillLight.position.set(-10, 6, -8);
-scene.add(fillLight);
-
-let camGoalPos = null, camGoalTgt = null;
-function flyTo(p, t) {
-  camGoalPos = new THREE.Vector3(...p);
-  camGoalTgt = new THREE.Vector3(...t);
-}
-controls.addEventListener('start', () => { camGoalPos = null; camGoalTgt = null; });
-
-// Crisp typography label on transparent paper-matched canvas (no dark neon boxes!)
-function makeInkLabel(text, opts = {}) {
-  const {
-    font = '500 26px ui-monospace, Menlo, Consolas, monospace',
-    color = '#2a2220',
-    scale = 0.0046,
-  } = opts;
-  const c = document.createElement('canvas');
-  const cx = c.getContext('2d');
-  cx.font = font;
-  const tw = Math.ceil(cx.measureText(text).width);
-  c.width = tw + 20;
-  c.height = 42;
-  cx.fillStyle = 'rgba(244, 238, 226, 0.86)';
-  cx.fillRect(0, 4, c.width, 34);
-  cx.font = font;
-  cx.fillStyle = color;
-  cx.textBaseline = 'middle';
-  cx.fillText(text, 10, 22);
-  const tex = new THREE.CanvasTexture(c);
-  tex.minFilter = THREE.LinearFilter;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-  sp.scale.set(c.width * scale, c.height * scale, 1);
-  return sp;
-}
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
 
 const texLoader = new THREE.TextureLoader();
 const loadTex = (url) => new Promise((res, rej) => texLoader.load(url, t => {
@@ -305,626 +168,366 @@ const loadTex = (url) => new Promise((res, rej) => texLoader.load(url, t => {
   res(t);
 }, undefined, rej));
 
+// Bilinear sampler for smooth 2D attention grid
+function sample2D(mat, u, v) {
+  const h = mat.length, w = mat[0].length;
+  const x = Math.max(0, Math.min(w - 1, u * (w - 1)));
+  const y = Math.max(0, Math.min(h - 1, v * (h - 1)));
+  const x0 = Math.floor(x), x1 = Math.min(w - 1, x0 + 1);
+  const y0 = Math.floor(y), y1 = Math.min(h - 1, y0 + 1);
+  const fx = x - x0, fy = y - y0;
+  return (mat[y0][x0] * (1 - fx) + mat[y0][x1] * fx) * (1 - fy) +
+         (mat[y1][x0] * (1 - fx) + mat[y1][x1] * fx) * fy;
+}
+
+function normGrid(mat) {
+  let mn = Infinity, mx = -Infinity;
+  for (const r of mat) for (const v of r) { if (v < mn) mn = v; if (v > mx) mx = v; }
+  const sp = Math.max(1e-6, mx - mn);
+  return mat.map(r => r.map(v => (v - mn) / sp));
+}
+
+// ==================== SCENE OBJECTS ====================
+const W = 9.2, D = 5.98;
+const SEG_X = 64, SEG_Z = 42;
+
+// 1. Base Photograph Plane (shows blurry Uniform-512 view underneath!)
+const baseGeo = new THREE.PlaneGeometry(W, D);
+baseGeo.rotateX(-Math.PI / 2);
+const baseMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+scene.add(baseMesh);
+
+// Hairline frame around photograph
+const borderLine = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(W + 0.01, 0.005, D + 0.01)),
+  new THREE.LineBasicMaterial({ color: 0x2e2e33 })
+);
+scene.add(borderLine);
+
+// 2. SINGLE Clean 3D Orthogonal Quad-Grid Topographic Surface (no triangle diagonals!)
+const surfGeo = new THREE.PlaneGeometry(W, D, SEG_X, SEG_Z);
+surfGeo.rotateX(-Math.PI / 2);
+const surfPos = surfGeo.attributes.position;
+const surfCols = new Float32Array(surfPos.count * 3);
+surfGeo.setAttribute('color', new THREE.BufferAttribute(surfCols, 3));
+
+const surfFill = new THREE.Mesh(
+  surfGeo,
+  new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.16,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  })
+);
+surfFill.position.y = 0.06;
+scene.add(surfFill);
+
+// Build explicit horizontal + vertical quad-grid index buffer so every cell is a crisp square (zero diagonals)
+const gridIndices = [];
+const stride = SEG_X + 1;
+for (let r = 0; r <= SEG_Z; r++) {
+  for (let c = 0; c < SEG_X; c++) {
+    const a = r * stride + c;
+    gridIndices.push(a, a + 1);
+  }
+}
+for (let c = 0; c <= SEG_X; c++) {
+  for (let r = 0; r < SEG_Z; r++) {
+    const a = r * stride + c;
+    gridIndices.push(a, a + stride);
+  }
+}
+const quadGeo = new THREE.BufferGeometry();
+quadGeo.setAttribute('position', surfPos);
+quadGeo.setAttribute('color', surfGeo.attributes.color);
+quadGeo.setIndex(gridIndices);
+const surfWire = new THREE.LineSegments(
+  quadGeo,
+  new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.82,
+    depthWrite: false,
+  })
+);
+surfWire.position.y = 0.065;
+scene.add(surfWire);
+
+// 3. Physical 3D Optical Magnifying Lens (lifts razor-sharp 1:1 native pixels cleanly off the peak!)
+const lensGroup = new THREE.Group();
+const lensPlateGeo = new THREE.PlaneGeometry(1, 1);
+lensPlateGeo.rotateX(-Math.PI / 2);
+const lensMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1.0 });
+const lensPlate = new THREE.Mesh(lensPlateGeo, lensMat);
+lensGroup.add(lensPlate);
+
+const lensBorder = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.008, 1)),
+  new THREE.LineBasicMaterial({ color: 0xffffff })
+);
+lensGroup.add(lensBorder);
+
+// 4 Crisp vertical drop-lines connecting the lifted 1:1 crop back to its exact footprint on the image
+const dropLineGeo = new THREE.BufferGeometry();
+dropLineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
+const dropLines = new THREE.LineSegments(
+  dropLineGeo,
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.48 })
+);
+scene.add(dropLines);
+
+// Footprint rectangle on the image floor
+const footRect = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.006, 1)),
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 })
+);
+scene.add(footRect);
+scene.add(lensGroup);
+
+// ==================== STATE ====================
 let DATA = null;
-const group8k = new THREE.Group();
-const groupDesk = new THREE.Group();
-scene.add(group8k);
-scene.add(groupDesk);
-groupDesk.visible = false;
+let mode = '8k'; // '8k' | '4k'
+let layerFloat = 2.0; // 0..27 continuous
+let playing = false;
+let fourKDeep = true;
+let maps8kNorm = [];
+let map4kL2 = null, map4kDeep = null;
+const TEX = {};
 
-let activeView = 'stack'; // 'stack' | 'l02' | 'l14' | 'desktop'
-let isolateLayer = -1;
-let baseCompare = 'u512'; // 'u512' | 'nat3584'
-let deskMethod = 'ours'; // 'ours' | 'fastv'
+// Build blurred peripheral texture of 8K overview on canvas so the base image visually matches Uniform-512!
+function makeBlurredTex(img, blocksX = 48) {
+  const c = document.createElement('canvas');
+  const aspect = img.naturalHeight / img.naturalWidth;
+  c.width = blocksX;
+  c.height = Math.round(blocksX * aspect);
+  const cx = c.getContext('2d');
+  cx.drawImage(img, 0, 0, c.width, c.height);
 
-// Sweep animation state
-let sweeping = false;
-let sweepStart = 0;
-const SWEEP_MS = 3800;
-
-// Geometry constants
-const FW = 9.6, FD = 6.24;
-const Y0 = 0.52, LSTEP = 0.20;
-const yOf = (l) => Y0 + l * LSTEP;
-
-// Dynamic references
-let tokenInst = null;
-const tokenMeta = []; // per instance: { l, x, z, h, baseColor }
-const plateFrames = [];
-let scanFrame = null;
-let plumbGroup = null;
-const deskTurnGroups = [];
-let deskFastvSlab = null;
-
-const dummy = new THREE.Object3D();
-const tmpCol = new THREE.Color();
-
-function build8kSculpture(data, tOver) {
-  const s8 = data.scene_8k;
-  const [H_t, W_t] = s8.grid_hw; // 14 x 20 = 280 visual tokens per layer
-
-  // 1. Archival card plinth + 8K photograph floor
-  const basePlate = new THREE.Mesh(
-    new THREE.BoxGeometry(FW + 0.16, 0.08, FD + 0.16),
-    new THREE.MeshStandardMaterial({ color: 0xebe3d3, roughness: 0.92 })
-  );
-  basePlate.position.y = -0.045;
-  group8k.add(basePlate);
-
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(FW, FD),
-    new THREE.MeshBasicMaterial({ map: tOver })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = 0.002;
-  group8k.add(floor);
-
-  const floorBorder = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(FW + 0.01, 0.005, FD + 0.01)),
-    new THREE.LineBasicMaterial({ color: 0x2a2220, transparent: true, opacity: 0.55 })
-  );
-  floorBorder.position.y = 0.004;
-  group8k.add(floorBorder);
-
-  // 2. 28 Subtle Drafting Frames + Translucent Vellum Datum at Layer 14
-  for (let l = 0; l < 28; l++) {
-    const isKey = (l === 2 || l === 14 || l === 19 || l === 26);
-    const col = l === 14 ? 0xb83724 : (l === 2 ? 0x9c7228 : (l === 19 || l === 26 ? 0x2a2220 : 0xb8ad9c));
-    const fr = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(FW, 0.001, FD)),
-      new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: isKey ? 0.65 : 0.17 })
-    );
-    fr.position.y = yOf(l);
-    group8k.add(fr);
-    plateFrames.push(fr);
-  }
-
-  // Translucent warm-vermilion phase boundary sheet between l=13 and l=14
-  const y14 = yOf(14) - LSTEP * 0.48;
-  const p14 = new THREE.Mesh(
-    new THREE.PlaneGeometry(FW + 0.7, FD + 0.55),
-    new THREE.MeshBasicMaterial({ color: 0xb83724, transparent: true, opacity: 0.055, side: THREE.DoubleSide, depthWrite: false })
-  );
-  p14.rotation.x = -Math.PI / 2;
-  p14.position.y = y14;
-  group8k.add(p14);
-
-  const p14Edge = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(FW + 0.7, 0.002, FD + 0.55)),
-    new THREE.LineBasicMaterial({ color: 0xb83724, transparent: true, opacity: 0.72 })
-  );
-  p14Edge.position.y = y14;
-  group8k.add(p14Edge);
-
-  // 3. 7,840 Discrete 3D Token Prisms (28 layers x 14 x 20 real H100 activations!)
-  const totalInst = 28 * H_t * W_t;
-  const cellW = (FW / W_t) * 0.58;
-  const cellD = (FD / H_t) * 0.58;
-  const boxGeo = new THREE.BoxGeometry(cellW, 1.0, cellD);
-  boxGeo.translate(0, 0.5, 0); // anchor bottom face at y=0 of its layer
-  const boxMat = new THREE.MeshStandardMaterial({ roughness: 0.68, metalness: 0.04 });
-  tokenInst = new THREE.InstancedMesh(boxGeo, boxMat, totalInst);
-  tokenInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-
-  const cStone = new THREE.Color(0xcbc2b3);
-  const cOchre = new THREE.Color(0x9c7228);
-  const cSlate = new THREE.Color(0x524943);
-  const cVerm = new THREE.Color(0xb83724);
-  const cDeep = new THREE.Color(0x7c1c12);
-
-  let idx = 0;
-  for (let l = 0; l < 28; l++) {
-    const raw = s8.layers_28_maps[l];
-    let mn = Infinity, mx = -Infinity;
-    for (const row of raw) for (const v of row) { if (v < mn) mn = v; if (v > mx) mx = v; }
-    const span = Math.max(1e-6, mx - mn);
-
-    for (let r = 0; r < H_t; r++) {
-      for (let c = 0; c < W_t; c++) {
-        const val = (raw[r][c] - mn) / span;
-        const x = ((c + 0.5) / W_t - 0.5) * FW;
-        const z = ((r + 0.5) / H_t - 0.5) * FD;
-
-        // Only extrude tokens cleanly above noise floor so empty sky stays pure archival space (zero moiré)
-        const active = Math.max(0, (val - 0.42) / 0.58);
-        const h = active > 0.04 ? (0.012 + Math.pow(active, 1.65) * (l < 14 ? 0.14 : 0.24)) : 0.0001;
-
-        const col = new THREE.Color();
-        if (active <= 0.04) {
-          col.copy(cStone);
-        } else if (l < 14) {
-          col.copy(cSlate).lerp(cOchre, Math.pow(active, 0.8));
-        } else {
-          col.copy(cOchre).lerp(cVerm, Math.min(1, active * 1.45)).lerp(cDeep, Math.max(0, active - 0.65));
-        }
-
-        tokenMeta.push({ l, x, z, h, active, col });
-        dummy.position.set(x, yOf(l), z);
-        const sXZ = active > 0.04 ? (0.50 + 0.48 * active) : 0.0001;
-        dummy.scale.set(sXZ, h, sXZ);
-        dummy.updateMatrix();
-        tokenInst.setMatrixAt(idx, dummy.matrix);
-        tokenInst.setColorAt(idx, col);
-        idx++;
-      }
-    }
-  }
-  tokenInst.instanceMatrix.needsUpdate = true;
-  tokenInst.instanceColor.needsUpdate = true;
-  group8k.add(tokenInst);
-
-  // 4. Precision Left Spine: Empirical GT BBox Recall@1 (phase_transition.json)
-  const spX = -FW * 0.5 - 0.55;
-  const spZ = FD * 0.5;
-  group8k.add(new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(spX, Y0, spZ),
-      new THREE.Vector3(spX, yOf(27), spZ),
-    ]),
-    new THREE.LineBasicMaterial({ color: 0x6a5f57 })
-  ));
-  const curve512 = data.phase_curve_512;
-  for (let l = 0; l < 28; l++) {
-    const len = (curve512[l] / 65.0) * 1.35;
-    const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(len, 0.055, 0.055),
-      new THREE.MeshBasicMaterial({ color: l < 6 ? 0xa39789 : (l >= 14 ? 0xb83724 : 0x9c7228) })
-    );
-    bar.position.set(spX - len * 0.5 - 0.04, yOf(l), spZ);
-    group8k.add(bar);
-  }
-
-  // Quiet archival ink ticks offset cleanly left of recall bars
-  const lblSpine = makeInkLabel('GT BBox Recall@1', { color: '#6a5f57', scale: 0.0042 });
-  lblSpine.position.set(spX - 0.88, yOf(27) + 0.34, spZ);
-  group8k.add(lblSpine);
-
-  const lblL02 = makeInkLabel('l = 02  FastV (8.7%)', { color: '#7d5b1e', scale: 0.0042 });
-  lblL02.position.set(spX - 1.95, yOf(2), spZ);
-  group8k.add(lblL02);
-
-  const lblL14 = makeInkLabel('l = 14  onset (43.5%)', { color: '#b83724', scale: 0.0044 });
-  lblL14.position.set(spX - 2.35, y14 + 0.04, spZ);
-  group8k.add(lblL14);
-
-  const lblL26 = makeInkLabel('l = 26  peak (63.5%)', { color: '#2a2220', scale: 0.0044 });
-  lblL26.position.set(spX - 2.55, yOf(26), spZ);
-  group8k.add(lblL26);
-
-  // 5. Four Razor-Thin Vermilion Plumb Lines from l=26 down to Exact 8K Crop Box
-  plumbGroup = new THREE.Group();
-  const [bx1, by1, bx2, by2] = s8.saccade_boxes_norm[0];
-  const wx1 = (bx1 - 0.5) * FW, wx2 = (bx2 - 0.5) * FW;
-  const wz1 = (by1 - 0.5) * FD, wz2 = (by2 - 0.5) * FD;
-  const wcx = (wx1 + wx2) * 0.5, wcz = (wz1 + wz2) * 0.5;
-
-  const boxFloor = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(wx2 - wx1, 0.015, wz2 - wz1)),
-    new THREE.LineBasicMaterial({ color: 0xb83724 })
-  );
-  boxFloor.position.set(wcx, 0.015, wcz);
-  plumbGroup.add(boxFloor);
-
-  const yTop = yOf(26);
-  for (const [cx, cz] of [[wx1, wz1], [wx2, wz1], [wx2, wz2], [wx1, wz2]]) {
-    plumbGroup.add(new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(cx, 0.015, cz),
-        new THREE.Vector3(cx, yTop, cz),
-      ]),
-      new THREE.LineBasicMaterial({ color: 0xb83724, transparent: true, opacity: 0.55 })
-    ));
-  }
-  group8k.add(plumbGroup);
-
-  // Subtle horizontal datum scan frame for sweep animation
-  scanFrame = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(FW + 0.4, 0.005, FD + 0.4)),
-    new THREE.LineBasicMaterial({ color: 0xb83724, transparent: true, opacity: 0.0 })
-  );
-  group8k.add(scanFrame);
+  const up = document.createElement('canvas');
+  up.width = 1280;
+  up.height = Math.round(1280 * aspect);
+  const ux = up.getContext('2d');
+  ux.imageSmoothingEnabled = true;
+  ux.filter = 'blur(2.2px)';
+  ux.drawImage(c, 0, 0, up.width, up.height);
+  const t = new THREE.CanvasTexture(up);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
-function buildDesktop3Turn(data, tDesk) {
-  const dk = data.desktop_3turn;
-  const DW = 10.2, DD = 5.74;
+function updateSurfaceAndLens() {
+  if (!DATA) return;
 
-  const basePlate = new THREE.Mesh(
-    new THREE.BoxGeometry(DW + 0.16, 0.08, DD + 0.16),
-    new THREE.MeshStandardMaterial({ color: 0xebe3d3, roughness: 0.92 })
-  );
-  basePlate.position.y = -0.045;
-  groupDesk.add(basePlate);
+  let gridA, gridB, frac;
+  let liftAmount = 0; // 0 = no lens lock yet, 1 = crisp lifted 1:1 crop
+  let boxNorm; // [x1, y1, x2, y2]
 
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(DW, DD),
-    new THREE.MeshBasicMaterial({ map: tDesk })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = 0.002;
-  groupDesk.add(floor);
-
-  const [ht, wt] = dk.grid_hw;
-
-  // FastV Layer-2 Pruned Charcoal Slab
-  const fvC = document.createElement('canvas');
-  fvC.width = 512; fvC.height = 288;
-  const fctx = fvC.getContext('2d');
-  const kept = new Set(dk.fastv_t1_kept);
-  const cw = fvC.width / wt, ch = fvC.height / ht;
-  for (let r = 0; r < ht; r++) {
-    for (let c = 0; c < wt; c++) {
-      if (!kept.has(r * wt + c)) {
-        fctx.fillStyle = 'rgba(34, 28, 26, 0.84)';
-        fctx.fillRect(c * cw, r * ch, cw + 0.6, ch + 0.6);
-      } else {
-        fctx.strokeStyle = 'rgba(184, 55, 36, 0.35)';
-        fctx.strokeRect(c * cw, r * ch, cw, ch);
-      }
-    }
-  }
-  deskFastvSlab = new THREE.Group();
-  const fvMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(DW, DD),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fvC), transparent: true, side: THREE.DoubleSide, depthWrite: false })
-  );
-  fvMesh.rotation.x = -Math.PI / 2;
-  fvMesh.position.y = 0.42;
-  deskFastvSlab.add(fvMesh);
-  const fvLbl = makeInkLabel('FastV Layer-2 mask (85% permanently dropped after Turn 1)', { color: '#b83724', scale: 0.0046 });
-  fvLbl.position.set(0, 0.62, DD * 0.5 + 0.42);
-  deskFastvSlab.add(fvLbl);
-  deskFastvSlab.visible = false;
-  groupDesk.add(deskFastvSlab);
-
-  // 3 Stacked Archival Quadtree Drafting Planes (Turn 1, 2, 3)
-  const yT = [1.45, 2.95, 4.45];
-  dk.turns.forEach((turn, idx) => {
-    const tg = new THREE.Group();
-    const y = yT[idx];
-
-    const qc = document.createElement('canvas');
-    qc.width = 768; qc.height = 432;
-    const qx = qc.getContext('2d');
-    const sw = qc.width / wt, sh = qc.height / ht;
-    const mesh = (turn.meshes && (turn.meshes['256'] || turn.meshes['160'] || turn.meshes['320'])) || [];
-    const cmap = { 8: 'rgba(106,95,87,0.45)', 4: 'rgba(106,95,87,0.65)', 2: 'rgba(156,114,40,0.85)', 1: '#b83724' };
-    for (const [r0, c0, s] of mesh) {
-      qx.strokeStyle = cmap[s] || '#b83724';
-      qx.lineWidth = s === 1 ? 1.8 : 0.9;
-      qx.fillStyle = s === 1 ? 'rgba(184, 55, 36, 0.14)' : 'rgba(42, 34, 32, 0.02)';
-      qx.fillRect(c0 * sw, r0 * sh, s * sw, s * sh);
-      qx.strokeRect(c0 * sw, r0 * sh, s * sw, s * sh);
-    }
-    const qPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(DW, DD),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(qc), transparent: true, side: THREE.DoubleSide, depthWrite: false })
-    );
-    qPlane.rotation.x = -Math.PI / 2;
-    qPlane.position.y = y;
-    qPlane.userData.isQuad = true;
-    tg.add(qPlane);
-
-    const fr = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(DW, 0.002, DD)),
-      new THREE.LineBasicMaterial({ color: 0x6a5f57, transparent: true, opacity: 0.45 })
-    );
-    fr.position.y = y;
-    tg.add(fr);
-
-    const [gx1, gy1, gx2, gy2] = turn.gt_bbox;
-    const gb = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry((gx2 - gx1) * DW, 0.02, (gy2 - gy1) * DD)),
-      new THREE.LineBasicMaterial({ color: 0x1f6b48 })
-    );
-    gb.position.set(((gx1 + gx2) * 0.5 - 0.5) * DW, 0.02, ((gy1 + gy2) * 0.5 - 0.5) * DD);
-    tg.add(gb);
-
-    // Ours plumb line (pine green)
-    const ox = (turn.ours_click[0] - 0.5) * DW, oz = (turn.ours_click[1] - 0.5) * DD;
-    const oLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ox, 0.02, oz), new THREE.Vector3(ox, y, oz)]),
-      new THREE.LineBasicMaterial({ color: 0x1f6b48 })
-    );
-    oLine.userData.kind = 'ours';
-    tg.add(oLine);
-    const oPin = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 14), new THREE.MeshBasicMaterial({ color: 0x1f6b48 }));
-    oPin.position.set(ox, 0.05, oz);
-    oPin.userData.kind = 'ours';
-    tg.add(oPin);
-
-    // FastV plumb line (vermilion on miss)
-    const fx = (turn.fastv_click[0] - 0.5) * DW, fz = (turn.fastv_click[1] - 0.5) * DD;
-    const fCol = turn.fastv_hit ? 0x1f6b48 : 0xb83724;
-    const fLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(fx, 0.44, fz), new THREE.Vector3(fx, y, fz)]),
-      new THREE.LineBasicMaterial({ color: fCol })
-    );
-    fLine.userData.kind = 'fastv'; fLine.visible = false;
-    tg.add(fLine);
-    const fPin = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 14), new THREE.MeshBasicMaterial({ color: fCol }));
-    fPin.position.set(fx, 0.47, fz);
-    fPin.userData.kind = 'fastv'; fPin.visible = false;
-    tg.add(fPin);
-
-    const lbl = makeInkLabel(`Turn ${turn.turn}: "${turn.instruction}" (${turn.global_vit_ms === 0 ? '0 ms global ViT' : '21 MiB prefix'})`, {
-      color: '#2a2220', scale: 0.0044,
-    });
-    lbl.position.set(-DW * 0.5 + 2.1, y + 0.14, DD * 0.5 + 0.34);
-    tg.add(lbl);
-
-    groupDesk.add(tg);
-    deskTurnGroups.push(tg);
-  });
-}
-
-function updateTokenIsolation(waveLayer = null) {
-  if (!tokenInst) return;
-  const cMuted = new THREE.Color(0xe5ddd0);
-  for (let i = 0; i < tokenMeta.length; i++) {
-    const m = tokenMeta[i];
-    let visScale = 1.0;
-    tmpCol.copy(m.col);
-
-    if (waveLayer !== null) {
-      if (m.l > waveLayer) {
-        visScale = 0.001;
-      } else if (Math.abs(m.l - waveLayer) < 1.3 && m.active > 0.05) {
-        visScale = 1.45;
-      }
-    } else if (isolateLayer !== -1) {
-      if (m.l === isolateLayer) {
-        visScale = 1.55;
-      } else {
-        visScale = 0.001;
-        tmpCol.copy(cMuted);
-      }
-    }
-
-    dummy.position.set(m.x, yOf(m.l), m.z);
-    const sXZ = m.active > 0.04 ? (0.50 + 0.48 * m.active) : 0.0001;
-    dummy.scale.set(visScale < 0.01 ? 0.0001 : sXZ, Math.max(0.0001, m.h * visScale), visScale < 0.01 ? 0.0001 : sXZ);
-    dummy.updateMatrix();
-    tokenInst.setMatrixAt(i, dummy.matrix);
-    tokenInst.setColorAt(i, tmpCol);
-  }
-  tokenInst.instanceMatrix.needsUpdate = true;
-  tokenInst.instanceColor.needsUpdate = true;
-
-  for (let l = 0; l < 28; l++) {
-    const fr = plateFrames[l];
-    if (isolateLayer === -1) {
-      fr.material.opacity = (l === 2 || l === 14 || l === 19 || l === 26) ? 0.65 : 0.16;
-    } else {
-      fr.material.opacity = l === isolateLayer ? 0.95 : 0.05;
-    }
-  }
-}
-
-function updateDeskVisuals() {
-  const isFv = deskMethod === 'fastv';
-  if (deskFastvSlab) deskFastvSlab.visible = isFv;
-  for (const tg of deskTurnGroups) {
-    tg.children.forEach(ch => {
-      if (ch.userData.isQuad) ch.visible = !isFv;
-      if (ch.userData.kind === 'ours') ch.visible = !isFv;
-      if (ch.userData.kind === 'fastv') ch.visible = isFv;
-    });
-  }
-}
-
-function renderRail() {
-  const rail = document.getElementById('rail');
-  const scrubWrap = document.getElementById('scrub-wrap');
-  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === activeView));
-
-  if (activeView === 'desktop') {
-    scrubWrap.style.display = 'none';
-    const dk = DATA.desktop_3turn;
-    rail.innerHTML = `
-      <div>
-        <div class="rail-k">Stateful Multi-Turn GUI · ScreenSpot</div>
-        <div class="rail-title">Persistent Prefix-KV vs. Early Pruning</div>
-      </div>
-      <p class="rail-q">Three sequential click commands issued against the same 1080p desktop workspace.</p>
-      <div class="tabs" style="gap:16px;">
-        <button class="tab ${deskMethod === 'ours' ? 'on' : ''}" id="r-ours">Prefix-KV Quadtree (3/3)</button>
-        <button class="tab ${deskMethod === 'fastv' ? 'on' : ''}" id="r-fv">FastV @ l=2 (1/3)</button>
-      </div>
-      <hr class="rule">
-      <table class="tbl">
-        <thead><tr><th>Turn</th><th>Command</th><th class="num">Prefix-KV</th><th class="num">FastV</th></tr></thead>
-        <tbody>
-          ${dk.turns.map(t => `
-            <tr class="${t.global_vit_ms === 0 ? 'hl' : ''}">
-              <td>T${t.turn}</td>
-              <td>${t.instruction.slice(0, 22)}</td>
-              <td class="num ok">hit (${t.ours_ms}ms)</td>
-              <td class="num ${t.fastv_hit ? 'ok' : 'bad'}">${t.fastv_hit ? 'hit' : 'miss'}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-      <p class="note">
-        <strong>Why FastV breaks after Turn 1:</strong> pruning 85% of visual tokens at Layer 2 permanently deletes regions outside Turn 1’s target.
-        Prefix-KV keeps a <strong>21.0 MiB</strong> coarse overview (7.0× smaller than 147 MiB capped high-res) and re-foveates on Turns 2 &amp; 3 with <strong>0 ms global ViT</strong>.
-      </p>
-    `;
-    document.getElementById('r-ours').onclick = () => { deskMethod = 'ours'; updateDeskVisuals(); renderRail(); };
-    document.getElementById('r-fv').onclick = () => { deskMethod = 'fastv'; updateDeskVisuals(); renderRail(); };
-    return;
-  }
-
-  scrubWrap.style.display = 'flex';
-  const s8 = DATA.scene_8k;
-  const isU = baseCompare === 'u512';
-  const lCur = isolateLayer === -1 ? 26 : isolateLayer;
-  const rec = DATA.phase_curve_512[lCur];
-
-  document.getElementById('btn-all').classList.toggle('on', isolateLayer === -1);
-  document.getElementById('sl-layer').value = String(lCur);
-  document.getElementById('sl-readout').textContent = isolateLayer === -1 ? 'l = 0..27' : `l = ${String(lCur).padStart(2,'0')} (${rec.toFixed(1)}%)`;
-
-  rail.innerHTML = `
-    <div>
-      <div class="rail-k">Specimen · HR-Bench 8K (${s8.orig_size[0]}×${s8.orig_size[1]})</div>
-      <div class="rail-title">Native 1:1 Crop vs. Compressed Baselines</div>
-    </div>
-    <p class="rail-q">“${s8.question}”</p>
-    <div class="legend-row">
-      <span><i class="sw" style="background:#9c7228;"></i>l &lt; 14 (sinks)</span>
-      <span><i class="sw" style="background:#b83724;"></i>l ≥ 14 (grounded)</span>
-    </div>
-    <div class="plates">
-      <div class="plate">
-        <img src="assets/s8k_native_roi.webp" alt="Prefix-KV 1:1 native 8K crop">
-        <div class="plate-cap">
-          <span>Prefix-KV Foveation (512 tok)</span>
-          <span class="ok">${s8.ours_ms} ms</span>
-        </div>
-        <div class="plate-ans ok">Pred: ${s8.pred_ours_text} (exact)</div>
-      </div>
-      <div class="plate">
-        <img src="${isU ? 'assets/s8k_u512_roi.webp' : 'assets/s8k_nat3584_roi.webp'}" alt="Baseline compressed crop">
-        <div class="plate-cap">
-          <span>${isU ? 'Uniform-512 (512 tok)' : 'Capped High-Res (3,584 tok)'}</span>
-          <span class="bad">${isU ? s8.u512_ms : s8.nat3584_ms} ms</span>
-        </div>
-        <div class="plate-ans bad">Pred: ${isU ? 'TOPTRACER' : 'TITLEIST'} (wrong)</div>
-      </div>
-    </div>
-    <div class="tabs" style="gap:14px;">
-      <button class="tab ${isU ? 'on' : ''}" id="cmp-u">Compare Uniform-512</button>
-      <button class="tab ${!isU ? 'on' : ''}" id="cmp-n">Compare Capped-3584</button>
-    </div>
-    <hr class="rule">
-    <p class="note">
-      Even Qwen2.5-VL’s <strong>3,584-token</strong> cap downsamples 8K by ~10× (taking 740 ms and misreading the sign).
-      Extracting a 1:1 crop from raw 8K pixels after <strong>Layer 14</strong> reads <em>ELEVATE</em> in <strong>302 ms</strong> (2.45× faster).
-    </p>
-  `;
-  document.getElementById('cmp-u').onclick = () => { baseCompare = 'u512'; renderRail(); };
-  document.getElementById('cmp-n').onclick = () => { baseCompare = 'nat3584'; renderRail(); };
-}
-
-function setView(v) {
-  activeView = v;
-  sweeping = false;
-  if (scanFrame) scanFrame.material.opacity = 0;
-  if (v === 'desktop') {
-    group8k.visible = false;
-    groupDesk.visible = true;
-    updateDeskVisuals();
-    flyTo([-10.4, 7.2, 11.4], [0.0, 2.0, 0.2]);
+  if (mode === '8k') {
+    const l0 = Math.floor(Math.max(0, Math.min(27, layerFloat)));
+    const l1 = Math.min(27, l0 + 1);
+    frac = layerFloat - l0;
+    gridA = maps8kNorm[l0];
+    gridB = maps8kNorm[l1];
+    // Lens smoothly emerges as soon as Layer 14 is crossed!
+    liftAmount = Math.max(0, Math.min(1, (layerFloat - 13.4) / 2.2));
+    boxNorm = DATA.scene_8k.roi_norm;
   } else {
-    group8k.visible = true;
-    groupDesk.visible = false;
-    if (v === 'stack') {
-      isolateLayer = -1;
-      flyTo([-12.4, 8.2, 13.8], [-1.05, 2.75, 0.25]);
-    } else if (v === 'l02') {
-      isolateLayer = 2;
-      flyTo([-6.2, 3.6, 7.4], [-0.3, yOf(2), 0.1]);
-    } else if (v === 'l14') {
-      isolateLayer = 14;
-      flyTo([-7.2, 5.0, 7.6], [-0.3, yOf(14), 0.1]);
-    }
-    updateTokenIsolation(null);
-    if (plumbGroup) plumbGroup.visible = (isolateLayer === -1 || isolateLayer >= 14);
+    gridA = fourKDeep ? map4kDeep : map4kL2;
+    gridB = gridA;
+    frac = 0;
+    liftAmount = fourKDeep ? 1.0 : 0.0;
+    const seg = DATA.street_4k[0];
+    const [ow, oh] = seg.orig_wh;
+    const [x1, y1, x2, y2] = seg.crop_box_px;
+    boxNorm = [x1 / ow, y1 / oh, x2 / ow, y2 / oh];
   }
-  renderRail();
+
+  const grounded = mode === '8k' ? (layerFloat >= 14.0) : fourKDeep;
+  const maxH = grounded ? 2.35 : 0.95;
+
+  // Morph every vertex of the single 3D topographic mesh
+  for (let i = 0; i < surfPos.count; i++) {
+    const px = surfPos.getX(i);
+    const pz = surfPos.getZ(i);
+    const u = (px + W * 0.5) / W;
+    const v = (pz + D * 0.5) / D;
+    const val = sample2D(gridA, u, v) * (1 - frac) + sample2D(gridB, u, v) * frac;
+    const peak = Math.pow(Math.max(0, val), 2.1);
+    surfPos.setY(i, peak * maxH);
+
+    // Restrained monochrome white wireframe + subtle amber peak when grounded (zero vaporwave!)
+    if (!grounded) {
+      const b = 0.14 + 0.52 * peak;
+      surfCols[i * 3] = b * 1.15;
+      surfCols[i * 3 + 1] = b * 0.72;
+      surfCols[i * 3 + 2] = b * 0.68;
+    } else {
+      const b = 0.10 + 0.90 * Math.pow(val, 1.35);
+      surfCols[i * 3] = Math.min(1, b * 1.05);
+      surfCols[i * 3 + 1] = Math.min(1, b * (0.85 + 0.15 * peak));
+      surfCols[i * 3 + 2] = Math.min(1, b * (0.65 + 0.35 * peak));
+    }
+  }
+  surfPos.needsUpdate = true;
+  surfGeo.attributes.color.needsUpdate = true;
+
+  // Position & scale the lifted 1:1 native optical lens directly over the exact ROI
+  const [x1, y1, x2, y2] = boxNorm;
+  const fw = (x2 - x1) * W;
+  const fd = (y2 - y1) * D;
+  const cx = ((x1 + x2) * 0.5 - 0.5) * W;
+  const cz = ((y1 + y2) * 0.5 - 0.5) * D;
+
+  footRect.scale.set(fw, 1, fd);
+  footRect.position.set(cx, 0.01, cz);
+  footRect.material.opacity = 0.25 + 0.65 * liftAmount;
+
+  const ease = liftAmount * liftAmount * (3 - 2 * liftAmount);
+  const mag = 1.0 + 0.68 * ease; // Gently magnifies 1.68x as it lifts off the peak
+  const liftY = 0.02 + 2.55 * ease;
+
+  lensGroup.visible = ease > 0.02;
+  lensGroup.position.set(cx, liftY, cz);
+  lensGroup.scale.set(fw * mag, 1, fd * mag);
+  lensMat.opacity = ease;
+
+  // Update 4 crisp drop lines from lifted lens corners to exact floor footprint corners
+  dropLines.visible = ease > 0.04;
+  const dp = dropLineGeo.attributes.position.array;
+  const fHalfW = fw * 0.5, fHalfD = fd * 0.5;
+  const lHalfW = fw * mag * 0.5, lHalfD = fd * mag * 0.5;
+  const signs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  for (let k = 0; k < 4; k++) {
+    const [sx, sz] = signs[k];
+    const baseI = k * 6;
+    dp[baseI]     = cx + sx * fHalfW; dp[baseI + 1] = 0.01;  dp[baseI + 2] = cz + sz * fHalfD;
+    dp[baseI + 3] = cx + sx * lHalfW; dp[baseI + 4] = liftY; dp[baseI + 5] = cz + sz * lHalfD;
+  }
+  dropLineGeo.attributes.position.needsUpdate = true;
+
+  // Update minimal single-line readout
+  if (mode === '8k') {
+    const lInt = Math.round(layerFloat);
+    const rec = DATA.phase_curve_512[lInt];
+    const note = lInt === 2 ? 'FastV prunes' : (lInt < 14 ? 'ungrounded' : (lInt === 26 ? 'peak' : 'grounded'));
+    document.getElementById('l-stat').innerHTML = `Layer <b>${String(lInt).padStart(2, '0')}/27</b> · ${rec.toFixed(1)}% (${note})`;
+  } else {
+    document.getElementById('l4k-stat').innerHTML = fourKDeep ? '<b>L19/20/26</b> · locked' : '<b>L02</b> · blind';
+  }
 }
 
-function startSweep() {
-  if (activeView === 'desktop') setView('stack');
-  isolateLayer = -1;
-  sweeping = true;
-  sweepStart = performance.now();
-  flyTo([-12.4, 8.2, 13.8], [-1.05, 2.75, 0.25]);
-  renderRail();
+function syncModeUI() {
+  document.getElementById('sc-8k').classList.toggle('on', mode === '8k');
+  document.getElementById('sc-4k').classList.toggle('on', mode === '4k');
+  document.getElementById('track-8k').style.display = mode === '8k' ? 'flex' : 'none';
+  document.getElementById('track-4k').style.display = mode === '4k' ? 'flex' : 'none';
+
+  if (mode === '8k') {
+    const s = DATA.scene_8k;
+    baseMat.map = TEX.s8k_blur;
+    lensMat.map = TEX.s8k_native;
+    baseMat.needsUpdate = true;
+    lensMat.needsUpdate = true;
+    document.getElementById('q-text').innerHTML = `<span>8K · 7680×4992</span>“${s.question}”`;
+    document.getElementById('verdict').innerHTML = `
+      <span class="v-bad">Uniform-512: <b>TOPTRACER</b></span>
+      <span class="v-bad">Capped-3584 (${s.nat3584_ms}ms): <b>TITLEIST</b></span>
+      <span class="v-ok">Prefix-KV 512t (${s.ours_ms}ms): <b>${s.pred_ours_text}</b></span>
+    `;
+  } else {
+    const seg = DATA.street_4k[0];
+    baseMat.map = TEX.ts_blur;
+    lensMat.map = TEX.ts_native;
+    baseMat.needsUpdate = true;
+    lensMat.needsUpdate = true;
+    document.getElementById('q-text').innerHTML = `<span>4K · 3840×2160</span>“${seg.question}”`;
+    document.getElementById('verdict').innerHTML = `
+      <span class="v-bad">Uniform-512: <b>${seg.uniform512_answer}</b></span>
+      <span class="v-ok">Prefix-KV (${seg.ours_prefill_ms}ms vs ${seg.capped_highres_prefill_ms}ms): <b>${seg.ours_answer}</b></span>
+    `;
+    document.getElementById('btn-4k-l2').style.borderColor = fourKDeep ? 'rgba(255,255,255,0.22)' : '#fff';
+    document.getElementById('btn-4k-deep').style.borderColor = fourKDeep ? '#fff' : 'rgba(255,255,255,0.22)';
+  }
+  updateSurfaceAndLens();
 }
 
-document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
-document.getElementById('btn-play').addEventListener('click', startSweep);
-document.getElementById('btn-all').addEventListener('click', () => {
-  sweeping = false; isolateLayer = -1; updateTokenIsolation(null);
-  if (plumbGroup) plumbGroup.visible = true;
-  renderRail();
+// Controls
+const sl = document.getElementById('sl');
+const btnPlay = document.getElementById('btn-play');
+sl.addEventListener('input', () => {
+  playing = false; btnPlay.textContent = 'Play';
+  layerFloat = Number(sl.value);
+  updateSurfaceAndLens();
 });
-document.getElementById('sl-layer').addEventListener('input', (e) => {
-  sweeping = false;
-  isolateLayer = Number(e.target.value);
-  updateTokenIsolation(null);
-  if (plumbGroup) plumbGroup.visible = isolateLayer >= 14;
-  renderRail();
+btnPlay.addEventListener('click', () => {
+  if (playing) { playing = false; btnPlay.textContent = 'Play'; return; }
+  if (layerFloat >= 26.2) layerFloat = 0.0;
+  playing = true; btnPlay.textContent = 'Pause';
 });
+document.getElementById('sc-8k').onclick = () => { mode = '8k'; syncModeUI(); };
+document.getElementById('sc-4k').onclick = () => { playing = false; btnPlay.textContent = 'Play'; mode = '4k'; syncModeUI(); };
+document.getElementById('btn-4k-l2').onclick = () => { fourKDeep = false; syncModeUI(); };
+document.getElementById('btn-4k-deep').onclick = () => { fourKDeep = true; syncModeUI(); };
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space') { e.preventDefault(); startSweep(); }
-  else if (e.key === '1') setView('stack');
-  else if (e.key === '2') setView('l02');
-  else if (e.key === '3') setView('l14');
-  else if (e.key === '4') setView('desktop');
-  else if (e.key === 'ArrowUp' && activeView !== 'desktop') {
-    isolateLayer = isolateLayer === -1 ? 14 : Math.min(27, isolateLayer + 1);
-    updateTokenIsolation(null);
-    if (plumbGroup) plumbGroup.visible = isolateLayer >= 14;
-    renderRail();
-  } else if (e.key === 'ArrowDown' && activeView !== 'desktop') {
-    isolateLayer = isolateLayer === -1 ? 13 : Math.max(0, isolateLayer - 1);
-    updateTokenIsolation(null);
-    if (plumbGroup) plumbGroup.visible = isolateLayer >= 14;
-    renderRail();
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (mode === '8k') btnPlay.click();
+    else { fourKDeep = !fourKDeep; syncModeUI(); }
   }
 });
 
+let lastT = performance.now();
 function animate(now) {
   requestAnimationFrame(animate);
-  if (camGoalPos && camGoalTgt) {
-    camera.position.lerp(camGoalPos, 0.075);
-    controls.target.lerp(camGoalTgt, 0.075);
-    if (camera.position.distanceTo(camGoalPos) < 0.04) { camGoalPos = null; camGoalTgt = null; }
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+
+  if (playing && mode === '8k') {
+    layerFloat = Math.min(26.0, layerFloat + dt * 5.2);
+    sl.value = String(layerFloat);
+    updateSurfaceAndLens();
+    if (layerFloat >= 26.0) {
+      playing = false;
+      btnPlay.textContent = 'Play';
+    }
   }
   controls.update();
-
-  if (sweeping && activeView !== 'desktop') {
-    const u = Math.min(1.0, (now - sweepStart) / SWEEP_MS);
-    const waveL = u * 27.5;
-    updateTokenIsolation(waveL);
-    if (scanFrame) {
-      scanFrame.position.y = yOf(Math.min(27, waveL));
-      scanFrame.material.opacity = u < 0.96 ? 0.85 : 0.0;
-    }
-    if (plumbGroup) plumbGroup.visible = waveL >= 14.0;
-    if (u >= 1.0) {
-      sweeping = false;
-      if (scanFrame) scanFrame.material.opacity = 0.0;
-      if (plumbGroup) plumbGroup.visible = true;
-      updateTokenIsolation(null);
-    }
-  }
   renderer.render(scene, camera);
 }
 
 async function init() {
   DATA = await fetch('data.json').then(r => r.json());
-  const [tOver, tDesk] = await Promise.all([
+  maps8kNorm = DATA.scene_8k.layers_28_maps.map(normGrid);
+  map4kL2 = normGrid(DATA.street_4k[0].l2_map);
+  map4kDeep = normGrid(DATA.street_4k[0].deep_map);
+
+  const [t8Over, t8Nat, t4Per, t4Nat] = await Promise.all([
     loadTex('assets/s8k_overview.webp'),
-    loadTex('assets/desktop_full.webp'),
+    loadTex('assets/s8k_native_roi.webp'),
+    loadTex('assets/ts_broadway_periph.webp'),
+    loadTex('assets/ts_broadway_crop_native.webp'),
   ]);
-  build8kSculpture(DATA, tOver);
-  buildDesktop3Turn(DATA, tDesk);
+  TEX.s8k_blur = makeBlurredTex(t8Over.image, 44);
+  TEX.s8k_native = t8Nat;
+  TEX.ts_blur = t4Per;
+  TEX.ts_native = t4Nat;
 
-  const ld = document.getElementById('load');
-  ld.style.opacity = '0';
-  setTimeout(() => ld.remove(), 350);
+  // Support ?layer=26 URL param; default starts at Layer 2 so pressing Space / Play reveals the Layer-14 snap!
+  const qp = new URLSearchParams(window.location.search);
+  if (qp.get('scene') === '4k') mode = '4k';
+  if (qp.get('layer') !== null) layerFloat = Math.max(0, Math.min(27, Number(qp.get('layer'))));
+  else layerFloat = 2.0;
+  sl.value = String(layerFloat);
 
-  renderRail();
+  document.getElementById('load').remove();
+  syncModeUI();
   requestAnimationFrame(animate);
 }
-init().catch(err => {
-  document.getElementById('load').textContent = 'Load error: ' + err.message;
-});
+init();
 </script>
 </body>
 </html>
