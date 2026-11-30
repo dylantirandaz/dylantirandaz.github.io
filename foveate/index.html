@@ -3,994 +3,1009 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>How does a VLM move its eyes? · Prefix-KV Foveation</title>
-<meta name="description" content="Interactive 28-layer decoder self-attention explorer, real-time 4K foveated retina lens, and 3-turn stateful GUI agent backed by NVIDIA H100 Qwen2.5-VL-7B telemetry.">
+<title>Qwen2.5-VL-7B · 3D Grounding Phase Transition</title>
+<meta name="description" content="3D volumetric Three.js visualization of all 28 real NVIDIA H100 decoder layers of Qwen2.5-VL-7B showing the Layer-14 spatial grounding phase transition and Prefix-KV foveation.">
+<script type="importmap">
+{ "imports": { "three": "../earth/three.module.js", "three/addons/": "../earth/addons/" } }
+</script>
 <style>
   :root {
-    --bg: #04060c;
-    --panel: rgba(10, 16, 26, 0.90);
-    --border: #263447;
-    --text: #e8edf3;
-    --muted: #93a6bc;
-    --accent: #58a6ff;
+    --bg: #03050a;
+    --ink: #e6edf5;
+    --muted: #7f92a8;
+    --line: rgba(125, 165, 210, 0.22);
+    --panel: rgba(6, 10, 18, 0.84);
     --cyan: #38bdf8;
-    --ok: #7ee2a8;
-    --bad: #ff8a8a;
+    --ok: #6ee7b7;
+    --bad: #fb7185;
     --warn: #fbbf24;
+    --mono: ui-monospace, "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Helvetica, Arial, sans-serif;
   }
   * { box-sizing: border-box; }
   html, body {
     margin: 0; height: 100%; overflow: hidden; background: var(--bg);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-    color: var(--text); -webkit-user-select: none; user-select: none;
-    touch-action: none;
+    color: var(--ink); font-family: var(--sans);
+    -webkit-user-select: none; user-select: none;
   }
-  #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: crosshair; }
+  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 
-  /* Top corner links & title (matching dylantirandaz.com/earth) */
-  .corner-l, .corner-r {
-    position: fixed; top: 14px; z-index: 12; display: flex; gap: 8px; align-items: center;
+  /* Minimal @arithmonique / Distill scientific header */
+  .top-left, .top-right {
+    position: fixed; top: 14px; z-index: 10; display: flex; gap: 10px; align-items: center;
+    font-family: var(--mono); font-size: 11.5px;
   }
-  .corner-l { left: 14px; }
-  .corner-r { right: 14px; }
-  .chip-link {
-    text-decoration: none; color: #b8c7d9; font-size: 12.5px; font-weight: 500;
-    background: rgba(10, 16, 26, 0.80); border: 1px solid var(--border);
-    border-radius: 999px; padding: 6px 12px; cursor: pointer; backdrop-filter: blur(10px);
-    transition: border-color .15s, color .15s, background .15s;
+  .top-left { left: 16px; }
+  .top-right { right: 16px; }
+  .link {
+    color: var(--muted); text-decoration: none; padding: 5px 10px;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+    backdrop-filter: blur(10px); transition: color .15s, border-color .15s;
   }
-  .chip-link:hover { border-color: var(--accent); color: #fff; background: rgba(20, 34, 54, 0.92); }
-  .chip-link.live { border-color: rgba(126, 226, 168, 0.45); color: var(--ok); }
+  .link:hover { color: #fff; border-color: var(--cyan); }
 
-  #title {
-    position: fixed; top: 12px; left: 0; right: 0; text-align: center;
-    pointer-events: none; z-index: 8; padding: 0 180px;
+  #hdr {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 8; text-align: center; pointer-events: none; width: min(620px, calc(100vw - 260px));
   }
-  #title h1 {
-    margin: 0; font-size: clamp(16px, 2.3vw, 24px); font-weight: 650;
-    letter-spacing: 0.15px; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.9);
+  #hdr h1 {
+    margin: 0; font-size: clamp(14px, 1.9vw, 20px); font-weight: 600;
+    letter-spacing: -0.01em; color: #f1f5f9;
   }
-  #title p {
-    margin: 3px 0 0; font-size: clamp(11px, 1.4vw, 13px); color: var(--muted);
-    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
+  #hdr p {
+    margin: 3px 0 0; font-family: var(--mono); font-size: 11px; color: var(--muted);
   }
 
-  /* Telemetry Probe Card (top-right) */
-  #probe {
-    position: fixed; top: 56px; right: 14px; z-index: 10; width: 355px;
-    max-width: calc(100vw - 28px); background: var(--panel);
-    border: 1px solid var(--border); border-radius: 14px; padding: 11px 13px 10px;
-    font-size: 12.5px; color: var(--text); backdrop-filter: blur(14px);
-    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
-    -webkit-user-select: text; user-select: text;
+  /* Compact monospace telemetry HUD (top-right, below links) */
+  #hud {
+    position: fixed; top: 54px; right: 16px; z-index: 9; width: 292px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; font-family: var(--mono); font-size: 11px; line-height: 1.5;
+    backdrop-filter: blur(12px); pointer-events: auto;
   }
-  #probe.collapsed .probe-body { display: none; }
-  .probe-head {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    font-weight: 650; font-size: 13px; margin-bottom: 4px;
-  }
-  .probe-head .tag {
-    font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
-    color: var(--cyan); background: rgba(56, 189, 248, 0.12); white-space: nowrap; flex-shrink: 0;
-    border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 999px; padding: 2px 8px;
-  }
-  .probe-toggle {
-    background: none; border: 0; color: var(--muted); font-size: 15px; cursor: pointer; padding: 0 4px;
-  }
-  .probe-q { color: #dbe6f2; font-size: 12.2px; line-height: 1.38; margin: 5px 0 8px; }
-  .probe-tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 11.8px; }
-  .probe-tbl th, .probe-tbl td { padding: 4px 4px; border-bottom: 1px solid #1b2534; text-align: left; }
-  .probe-tbl th { color: var(--muted); font-weight: 500; font-size: 10.8px; }
-  .probe-tbl td.num, .probe-tbl th.num { text-align: right; white-space: nowrap; }
-  .probe-tbl tr.ours { background: rgba(56, 189, 248, 0.10); }
-  .probe-tbl tr.ours td { font-weight: 650; }
+  .hud-k { color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-size: 9.8px; }
+  .hud-v { color: #f8fafc; font-weight: 600; }
+  .hud-div { height: 1px; background: var(--line); margin: 7px 0; }
+  .hud-row { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
   .ok { color: var(--ok); }
   .bad { color: var(--bad); }
+  .cyan { color: var(--cyan); }
   .warn { color: var(--warn); }
-  .probe-note { margin: 7px 0 0; font-size: 11px; color: var(--muted); line-height: 1.38; }
 
-  /* Interactive Optical Wipe Loupe Modal (for 8K & 4K crop comparison) */
-  #loupe {
-    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-    z-index: 15; width: min(740px, calc(100vw - 24px));
-    background: rgba(8, 13, 22, 0.96); border: 1px solid #38bdf8;
-    border-radius: 16px; padding: 12px 14px 14px; backdrop-filter: blur(16px);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85);
+  /* Subtle bottom console */
+  #dock {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    z-index: 10; display: flex; flex-direction: column; align-items: center; gap: 7px;
+    width: min(980px, calc(100vw - 20px)); pointer-events: none;
   }
-  #loupe[hidden] { display: none; }
-  .loupe-top {
-    display: flex; justify-content: space-between; align-items: center; gap: 10px;
-    margin-bottom: 8px; font-size: 13px; font-weight: 650;
+  .bar {
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+    padding: 6px 9px; backdrop-filter: blur(12px); pointer-events: auto;
   }
-  .loupe-close {
-    background: rgba(255,255,255,0.08); border: 1px solid var(--border); color: #fff;
-    border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer;
+  .btn {
+    appearance: none; border: 1px solid var(--line); background: rgba(15, 23, 36, 0.72);
+    color: #cbd5e1; font-family: var(--mono); font-size: 11.2px; padding: 5px 10px;
+    border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: border-color .14s, background .14s, color .14s;
   }
-  .loupe-wrap {
-    position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: 10px;
-    overflow: hidden; border: 1px solid #2b3b50; cursor: ew-resize; background: #000;
-  }
-  .loupe-wrap img {
-    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none;
-  }
-  #loupe-right-clip {
-    position: absolute; inset: 0; overflow: hidden;
-  }
-  #loupe-divider {
-    position: absolute; top: 0; bottom: 0; width: 2px; background: #38bdf8;
-    box-shadow: 0 0 12px rgba(56, 189, 248, 0.9); pointer-events: none;
-  }
-  #loupe-handle {
-    position: absolute; top: 50%; transform: translate(-50%, -50%);
-    width: 30px; height: 30px; border-radius: 50%; background: #0a1220;
-    border: 2px solid #38bdf8; color: #38bdf8; font-size: 13px; font-weight: 700;
-    display: flex; align-items: center; justify-content: center; pointer-events: none;
-  }
-  .loupe-lbl {
-    position: absolute; bottom: 10px; padding: 4px 9px; border-radius: 999px;
-    font-size: 11.5px; font-weight: 700; background: rgba(6, 10, 18, 0.85);
-    border: 1px solid rgba(255,255,255,0.16); pointer-events: none;
-  }
-  .loupe-lbl.l { left: 10px; color: var(--bad); }
-  .loupe-lbl.r { right: 10px; color: var(--ok); }
-  .loupe-bar {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    margin-top: 9px; flex-wrap: wrap; font-size: 12px; color: var(--muted);
+  .btn:hover { border-color: rgba(56, 189, 248, 0.7); color: #fff; }
+  .btn.on { border-color: var(--cyan); background: rgba(14, 52, 82, 0.85); color: #fff; }
+  .btn.hot { border-color: rgba(110, 231, 183, 0.55); color: var(--ok); }
+  .btn.hot.on { background: rgba(12, 58, 46, 0.9); color: #fff; border-color: var(--ok); }
+  .btn.danger.on { border-color: var(--bad); background: rgba(75, 16, 26, 0.9); color: #ffe4e6; }
+  .kbd {
+    font-size: 9.5px; color: var(--muted); border: 1px solid rgba(148,163,184,0.3);
+    border-radius: 3px; padding: 0 4px; line-height: 1.4;
   }
 
-  /* Bottom Floating Control Bar */
-  #bar {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 11;
-    display: flex; flex-direction: column; align-items: center; gap: 8px;
-    padding: 16px 12px 14px;
-    background: linear-gradient(transparent, rgba(2, 4, 9, 0.92) 32%);
-    pointer-events: none;
+  .slider-wrap {
+    display: inline-flex; align-items: center; gap: 8px; padding: 0 6px;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
   }
-  .row {
-    display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; align-items: center;
-    pointer-events: auto; max-width: 1040px;
-  }
-  .pill {
-    border: 1px solid var(--border); background: rgba(12, 19, 30, 0.88); color: #dce6f2;
-    border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 550; cursor: pointer;
-    display: inline-flex; gap: 7px; align-items: center; backdrop-filter: blur(10px);
-    transition: border-color .15s, background .15s, color .15s;
-  }
-  .pill:hover { border-color: #4b688a; color: #fff; }
-  .pill.on { border-color: var(--accent); background: rgba(20, 40, 68, 0.94); color: #fff; }
-  .pill.cyan { border-color: rgba(56, 189, 248, 0.6); color: #bae6fd; }
-  .pill.danger.on { border-color: #ef4444; background: rgba(85, 22, 28, 0.90); color: #fecaca; }
-  .pill small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .pill.on small { color: #a7d1ff; }
-
-  /* 28-Layer Scrubber Strip */
-  #layer-strip {
-    display: flex; align-items: center; gap: 10px;
-    background: rgba(10, 16, 26, 0.92); border: 1px solid var(--border);
-    border-radius: 999px; padding: 6px 14px; backdrop-filter: blur(10px);
-  }
-  #layer-slider { width: clamp(130px, 22vw, 230px); accent-color: var(--cyan); cursor: pointer; }
-  #spark { width: 132px; height: 28px; display: block; }
-  #layer-readout {
-    font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 126px;
-  }
-
-  /* Live GPU Modal */
-  #gpu-modal {
-    position: fixed; inset: 0; z-index: 25; background: rgba(2, 4, 9, 0.78);
-    display: flex; align-items: center; justify-content: center; padding: 16px;
-    backdrop-filter: blur(6px);
-  }
-  #gpu-modal[hidden] { display: none; }
-  .gpu-box {
-    width: min(490px, 100%); background: #0b1220; border: 1px solid var(--border);
-    border-radius: 16px; padding: 18px 20px; color: var(--text);
-    box-shadow: 0 24px 60px rgba(0,0,0,0.8); -webkit-user-select: text; user-select: text;
-  }
-  .gpu-box h3 { margin: 0 0 6px; font-size: 16px; }
-  .gpu-box p { margin: 0 0 12px; font-size: 12.8px; color: var(--muted); line-height: 1.5; }
-  .gpu-box code {
-    display: block; background: #04070e; border: 1px solid #1f2b3d; border-radius: 8px;
-    padding: 9px 11px; font-size: 12px; color: #7ee2a8; margin-bottom: 12px; overflow-x: auto;
-  }
-  .gpu-box input {
-    width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border);
-    background: #04070e; color: #fff; font-size: 13px; margin-bottom: 10px;
-  }
+  input[type="range"] { width: 136px; accent-color: var(--cyan); cursor: pointer; }
 
   #load {
     position: fixed; inset: 0; z-index: 30; background: var(--bg);
     display: flex; align-items: center; justify-content: center;
-    font-size: 14px; color: var(--muted); transition: opacity .35s;
+    font-family: var(--mono); font-size: 12.5px; color: var(--muted);
+    transition: opacity .4s;
   }
 
-  @media (max-width: 720px) {
-    #title { top: 48px; padding: 0 12px; }
-    #probe { top: 96px; right: 10px; width: calc(100vw - 20px); padding: 9px 11px; }
-    #spark { display: none; }
-    .pill { padding: 6px 11px; font-size: 12px; }
+  @media (max-width: 780px) {
+    #hdr { top: 48px; width: calc(100vw - 24px); }
+    #hud { display: none; }
+    .kbd { display: none; }
   }
 </style>
 </head>
 <body>
-<div id="load">Loading real NVIDIA H100 Qwen2.5-VL-7B telemetry…</div>
+<div id="load">initializing 28-layer H100 tensor volume…</div>
+<canvas id="gl"></canvas>
 
-<canvas id="stage"></canvas>
-
-<div class="corner-l">
-  <a class="chip-link" href="../">← dylantirandaz.com</a>
+<div class="top-left">
+  <a class="link" href="../">← dylantirandaz.com</a>
 </div>
-<div class="corner-r">
-  <a class="chip-link" href="https://github.com/dylantirandaz/self-foveating-vlm" target="_blank" rel="noopener">Code &amp; Logs ↗</a>
-  <button class="chip-link live" id="btn-gpu-modal">Live GPU ↗</button>
+<div class="top-right">
+  <a class="link" href="https://github.com/dylantirandaz/self-foveating-vlm" target="_blank" rel="noopener">github/self-foveating-vlm ↗</a>
 </div>
 
-<div id="title">
-  <h1>How does a VLM move its eyes?</h1>
-  <p id="subtitle">Scrub all 28 real H100 decoder layers of Qwen2.5-VL-7B · Watch spatial grounding ignite at Layer 14</p>
+<div id="hdr">
+  <h1>Inside Qwen2.5-VL-7B: The Layer-14 Grounding Phase Transition</h1>
+  <p id="hdr-sub">28 real NVIDIA H100 decoder layers · 7680×4992 8K scene · drag to orbit · space to fire forward pass</p>
 </div>
 
-<aside id="probe">
-  <div class="probe-head">
-    <span id="probe-title">8K Scene · 7680×4992</span>
-    <span class="tag" id="probe-tag">H100 Logged</span>
-    <button class="probe-toggle" id="probe-toggle" title="Collapse telemetry">−</button>
-  </div>
-  <div class="probe-body">
-    <div class="probe-q" id="probe-q"></div>
-    <table class="probe-tbl">
-      <thead>
-        <tr><th>Method (512t vs Cap)</th><th>Output</th><th class="num">Latency</th></tr>
-      </thead>
-      <tbody id="probe-rows"></tbody>
-    </table>
-    <p class="probe-note" id="probe-note"></p>
-  </div>
+<aside id="hud">
+  <div class="hud-k">ACTIVE TENSOR PROBE</div>
+  <div class="hud-v" id="hud-scene" style="margin-top:2px;">HR-Bench 8K · 7680×4992 (38.3 MP)</div>
+  <div style="color:#cbd5e1; margin-top:4px; font-family:var(--sans); font-size:11.6px;" id="hud-q"></div>
+  <div class="hud-div"></div>
+  <div id="hud-metrics"></div>
+  <div class="hud-div"></div>
+  <div id="hud-layer-info" style="font-size:10.6px; color:var(--muted);"></div>
 </aside>
 
-<!-- Interactive Optical Wipe Loupe -->
-<div id="loupe" hidden>
-  <div class="loupe-top">
-    <span id="loupe-title">1:1 Native 8K Fovea vs. Blurry Uniform-512 (Drag Divider)</span>
-    <button class="loupe-close" id="loupe-close">Close ✕</button>
-  </div>
-  <div class="loupe-wrap" id="loupe-wrap">
-    <img id="loupe-left-img" alt="Baseline blurry ROI">
-    <div id="loupe-right-clip"><img id="loupe-right-img" alt="Native high-res foveal crop"></div>
-    <div id="loupe-divider"></div>
-    <div id="loupe-handle">⇄</div>
-    <div class="loupe-lbl l" id="loupe-lbl-l">Uniform-512</div>
-    <div class="loupe-lbl r" id="loupe-lbl-r">Prefix-KV Native Crop</div>
-  </div>
-  <div class="loupe-bar">
-    <span id="loupe-caption">Drag left/right across the crop to compare exact tokens seen by Qwen2.5-VL-7B.</span>
-    <div id="loupe-switch"></div>
+<div id="dock">
+  <div class="bar" id="sub-bar"></div>
+  <div class="bar">
+    <button class="btn hot" id="btn-fire"><span class="kbd">Space</span> ▶ Fire Forward Pass</button>
+    <button class="btn on" data-cam="overview"><span class="kbd">1</span> 3D Stack</button>
+    <button class="btn" data-cam="fastv"><span class="kbd">2</span> L02 FastV (Blind)</button>
+    <button class="btn" data-cam="l14"><span class="kbd">3</span> L14 Phase Boundary</button>
+    <button class="btn" data-cam="crop"><span class="kbd">4</span> 1:1 8K Crystal Crop</button>
+    <button class="btn" data-cam="desktop"><span class="kbd">5</span> 3-Turn GUI Stack</button>
   </div>
 </div>
 
-<!-- Live GPU Endpoint Modal -->
-<div id="gpu-modal" hidden>
-  <div class="gpu-box">
-    <h3>Connect Live GPU Backend (Optional)</h3>
-    <p>
-      Everything on this page runs from real NVIDIA H100 <code>Qwen2.5-VL-7B</code> logs so it loads instantly with $0 server cost.
-      To test your own custom 4K/8K photos live on stage, launch our Gradio backend on any GPU and paste its public link below:
-    </p>
-    <code>python scripts/demo_app.py --share</code>
-    <input id="gpu-url-input" type="url" placeholder="https://xxxx.gradio.live">
-    <div style="display:flex; gap:8px; justify-content:flex-end;">
-      <button class="pill" id="gpu-close">Cancel</button>
-      <button class="pill on" id="gpu-open">Open Live App ↗</button>
-    </div>
-  </div>
-</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-<!-- Floating Bottom Controls -->
-<div id="bar">
-  <div class="row" id="sub-controls"></div>
-  <div class="row">
-    <button class="pill on" data-mode="s8k"><b>1. 8K Brain Awakening</b> <small>28 Layers</small></button>
-    <button class="pill" data-mode="street"><b>2. 4K Human Eye</b> <small>Move Cursor</small></button>
-    <button class="pill" data-mode="desktop"><b>3. 3-Turn Agent</b> <small>vs. FastV</small></button>
-  </div>
-</div>
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x03050a, 1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
 
-<script>
-(() => {
-  const canvas = document.getElementById('stage');
-  const ctx = canvas.getContext('2d');
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x03050a, 0.017);
 
-  let DATA = null;
-  const IMGS = {};
-  let mode = 's8k'; // 's8k' | 'street' | 'desktop'
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 140);
+camera.position.set(-10.2, 7.6, 12.6);
 
-  // Mode 1 (8K 28-Layer) state
-  let layerIdx = 26;
-  let playingLayers = false;
-  let playTimer = null;
-  let showHeat8k = true;
-  let s8kCompare = 'u512'; // 'u512' | 'nat3584'
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.065;
+controls.maxDistance = 38;
+controls.minDistance = 3.2;
+controls.target.set(1.2, 2.7, 0.0);
 
-  // Mode 2 (4K Human Eye) state
-  let streetIdx = 0; // 0 = Broadway, 1 = Duffy
-  let streetHeatMode = 'deep'; // 'off' | 'l2' | 'deep'
-  let gazeX = 0.5, gazeY = 0.5;
-  let targetX = 0.881, targetY = 0.625;
-  let pointerActive = false;
-  let autoSnapped = true;
+// Clean scientific lighting
+scene.add(new THREE.AmbientLight(0xdbeafe, 0.85));
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
+keyLight.position.set(10, 18, 12);
+scene.add(keyLight);
 
-  // Mode 3 (3-Turn Desktop) state
-  let deskTurn = 0; // 0, 1, 2
-  let deskMethod = 'ours'; // 'ours' | 'fastv'
+// Subtle dark reference floor grid in infinite void
+const floorGrid = new THREE.GridHelper(48, 48, 0x152236, 0x0b1322);
+floorGrid.position.y = -0.22;
+scene.add(floorGrid);
 
-  // Layout rect of currently fitted image on canvas
-  let imgRect = { x: 0, y: 0, w: 1, h: 1 };
+// Smooth camera tween state
+let camGoalPos = null;
+let camGoalTarget = null;
+function flyTo(pos, tgt) {
+  camGoalPos = new THREE.Vector3(...pos);
+  camGoalTarget = new THREE.Vector3(...tgt);
+}
+controls.addEventListener('start', () => { camGoalPos = null; camGoalTarget = null; });
 
-  // Offscreen canvas for smooth heatmap colorization
-  const hmCanvas = document.createElement('canvas');
-  const hmCtx = hmCanvas.getContext('2d');
+// Helper: crisp canvas sprite label
+function makeTextPlane(text, opts = {}) {
+  const {
+    font = '600 26px ui-monospace, Consolas, monospace',
+    color = '#e2e8f0',
+    bg = 'rgba(4, 8, 16, 0.82)',
+    border = 'rgba(56, 189, 248, 0.45)',
+    padX = 18,
+    padY = 10,
+    scale = 0.0085,
+  } = opts;
+  const c = document.createElement('canvas');
+  const cx = c.getContext('2d');
+  cx.font = font;
+  const tw = Math.ceil(cx.measureText(text).width);
+  c.width = tw + padX * 2;
+  c.height = 46 + padY;
+  cx.fillStyle = bg;
+  cx.strokeStyle = border;
+  cx.lineWidth = 2;
+  cx.beginPath();
+  cx.roundRect(1, 1, c.width - 2, c.height - 2, 8);
+  cx.fill();
+  cx.stroke();
+  cx.font = font;
+  cx.fillStyle = color;
+  cx.textBaseline = 'middle';
+  cx.fillText(text, padX, c.height / 2 + 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sp = new THREE.Sprite(mat);
+  sp.scale.set(c.width * scale, c.height * scale, 1);
+  return sp;
+}
 
-  function loadImage(key, src) {
-    return new Promise((resolve, reject) => {
-      const im = new Image();
-      im.onload = () => { IMGS[key] = im; resolve(im); };
-      im.onerror = reject;
-      im.src = src;
-    });
+// Bilinear sample from 2D array
+function sample2D(mat, u, v) {
+  const h = mat.length, w = mat[0].length;
+  const x = Math.max(0, Math.min(w - 1, u * (w - 1)));
+  const y = Math.max(0, Math.min(h - 1, v * (h - 1)));
+  const x0 = Math.floor(x), x1 = Math.min(w - 1, x0 + 1);
+  const y0 = Math.floor(y), y1 = Math.min(h - 1, y0 + 1);
+  const fx = x - x0, fy = y - y0;
+  const a = mat[y0][x0] * (1 - fx) + mat[y0][x1] * fx;
+  const b = mat[y1][x0] * (1 - fx) + mat[y1][x1] * fx;
+  return a * (1 - fy) + b * fy;
+}
+
+// Scientific perceptually sharp color ramp: shallow (L0..13) amber/crimson vs deep (L14..27) cyan/gold
+function layerColor(u, lIdx) {
+  const c = new THREE.Color();
+  if (lIdx < 14) {
+    // Muted indigo -> crimson -> amber noise
+    const r = Math.min(1, 0.14 + Math.pow(u, 0.7) * 0.86);
+    const g = Math.min(1, Math.max(0, (u - 0.45) * 0.95));
+    const b = Math.min(1, 0.25 * Math.sin(Math.PI * Math.min(u, 0.7)));
+    c.setRGB(r, g, b);
+  } else {
+    // Deep slate-blue -> electric cyan -> white-gold laser core
+    const r = Math.min(1, Math.max(0, (u - 0.55) * 2.15));
+    const g = Math.min(1, 0.12 + Math.pow(u, 0.78) * 0.88);
+    const b = Math.min(1, 0.28 + Math.pow(u, 0.55) * 0.72);
+    c.setRGB(r, g, b);
   }
+  return c;
+}
 
-  function resize() {
-    canvas.width = Math.round(window.innerWidth * dpr);
-    canvas.height = Math.round(window.innerHeight * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  window.addEventListener('resize', resize);
-  resize();
+// ==================== GLOBAL APP STATE ====================
+const texLoader = new THREE.TextureLoader();
+const loadTex = (url) => new Promise((res, rej) => texLoader.load(url, t => {
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  res(t);
+}, undefined, rej));
 
-  function computeFitRect(img) {
-    const W = window.innerWidth, H = window.innerHeight;
-    const padTop = W < 720 ? 94 : 66;
-    const padBot = W < 720 ? 128 : 114;
-    const availW = Math.max(100, W - 24);
-    const availH = Math.max(100, H - padTop - padBot);
-    const sc = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
-    const dw = img.naturalWidth * sc;
-    const dh = img.naturalHeight * sc;
-    return {
-      x: (W - dw) * 0.5,
-      y: padTop + (availH - dh) * 0.5,
-      w: dw,
-      h: dh,
-    };
-  }
+let DATA = null;
+const group8k = new THREE.Group();
+const groupDesk = new THREE.Group();
+scene.add(group8k);
+scene.add(groupDesk);
+groupDesk.visible = false;
 
-  function colorizeHeatmap(grid2d, alphaScale = 0.58) {
-    const h = grid2d.length, w = grid2d[0].length;
-    hmCanvas.width = w;
-    hmCanvas.height = h;
+let activeScene = '8k'; // '8k' | 'desktop'
+let activeCam = 'overview';
+let isolateLayer = -1; // -1 = all 28 stacked, 0..27 = spotlight layer
+let compareBaseline = 'u512'; // 'u512' | 'nat3584'
+let deskMethod = 'ours'; // 'ours' | 'fastv'
+
+// Forward pass animation state
+let pulseActive = false;
+let pulseT = 1.0; // 0..1 normalized progress (1 = finished, crop fully levitated)
+let pulseStartMs = 0;
+const PULSE_MS = 4200;
+
+// References for dynamic animation
+const layerMeshes = [];
+const layerFrames = [];
+let scanPlane = null;
+let beamGroup = null;
+let levCropGroup = null;
+let baseCropMesh = null;
+let baseCropLabel = null;
+let texU512 = null, texNat3584 = null;
+const deskTurnGroups = [];
+let deskFastvSlab = null;
+
+// Constants for 8K 3D stack
+const FW = 10.0, FD = 6.50;
+const Y0 = 0.55, LSTEP = 0.205;
+const yOfLayer = (l) => Y0 + l * LSTEP;
+
+function build8kApparatus(data, tOver, tNative, tU512, tNat3584) {
+  texU512 = tU512; texNat3584 = tNat3584;
+  const s8 = data.scene_8k;
+
+  // 1. Machined Obsidian Plinth + 8K Image Floor
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(FW + 0.26, 0.16, FD + 0.26),
+    new THREE.MeshStandardMaterial({ color: 0x0a101d, roughness: 0.7, metalness: 0.35 })
+  );
+  plinth.position.y = -0.09;
+  group8k.add(plinth);
+
+  const floorMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(FW, FD),
+    new THREE.MeshBasicMaterial({ map: tOver })
+  );
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.y = 0.002;
+  group8k.add(floorMesh);
+
+  // Subtle floor border hairline
+  const fEdges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(FW + 0.02, 0.01, FD + 0.02)),
+    new THREE.LineBasicMaterial({ color: 0x2a405e, transparent: true, opacity: 0.85 })
+  );
+  fEdges.position.y = 0.006;
+  group8k.add(fEdges);
+
+  // 2. All 28 Real Decoder Layer Volumetric Heightfields (L00..L27)
+  const segX = 48, segZ = 34;
+  for (let l = 0; l < 28; l++) {
+    const raw = s8.layers_28_maps[l];
     let mn = Infinity, mx = -Infinity;
-    for (let r = 0; r < h; r++) {
-      for (let c = 0; c < w; c++) {
-        const v = grid2d[r][c];
-        if (v < mn) mn = v;
-        if (v > mx) mx = v;
-      }
-    }
+    for (const row of raw) for (const v of row) { if (v < mn) mn = v; if (v > mx) mx = v; }
     const span = Math.max(1e-6, mx - mn);
-    const imgData = hmCtx.createImageData(w, h);
-    const buf = imgData.data;
-    let p = 0;
-    for (let r = 0; r < h; r++) {
-      for (let c = 0; c < w; c++) {
-        const u = Math.max(0, Math.min(1, (grid2d[r][c] - mn) / span));
-        const R = Math.min(255, Math.round(Math.pow(u, 0.72) * 255));
-        const G = Math.min(255, Math.round(Math.max(0, (u - 0.34) * 1.65) * 255));
-        const B = Math.min(255, Math.round((0.55 * Math.sin(Math.PI * Math.min(u, 0.72)) + Math.max(0, u - 0.80) * 3.5) * 255));
-        const A = Math.round(alphaScale * (0.12 + 0.88 * Math.pow(u, 1.15)) * 255);
-        buf[p++] = R; buf[p++] = G; buf[p++] = B; buf[p++] = A;
-      }
+
+    const geo = new THREE.PlaneGeometry(FW, FD, segX, segZ);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    const cols = new Float32Array(pos.count * 3);
+    const heightScale = l < 14 ? 0.14 : 0.34;
+
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i), pz = pos.getZ(i);
+      const u = (px + FW * 0.5) / FW;
+      const v = (pz + FD * 0.5) / FD;
+      const val = (sample2D(raw, u, v) - mn) / span;
+      const e = Math.pow(Math.max(0, val), 1.65);
+      pos.setY(i, e * heightScale);
+      const col = layerColor(val, l);
+      // Attenuate low-attention background to near-zero so additive stack stays crisp like an MRI
+      const br = Math.pow(Math.max(0, val - 0.16) / 0.84, 1.35);
+      cols[i * 3] = col.r * br;
+      cols[i * 3 + 1] = col.g * br;
+      cols[i * 3 + 2] = col.b * br;
     }
-    hmCtx.putImageData(imgData, 0, 0);
-    return hmCanvas;
-  }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
 
-  function drawRoundedRectPath(c, x, y, w, h, r) {
-    const rr = Math.min(r, w / 2, h / 2);
-    c.beginPath();
-    c.moveTo(x + rr, y);
-    c.arcTo(x + w, y, x + w, y + h, rr);
-    c.arcTo(x + w, y + h, x, y + h, rr);
-    c.arcTo(x, y + h, x, y, rr);
-    c.arcTo(x, y, x + w, y, rr);
-    c.closePath();
-  }
-
-  function drawSparkline(canvasEl, curLayer) {
-    if (!canvasEl || !DATA) return;
-    const sctx = canvasEl.getContext('2d');
-    const W = canvasEl.width, H = canvasEl.height;
-    sctx.clearRect(0, 0, W, H);
-    const curve = DATA.phase_curve_512;
-    const n = curve.length;
-
-    // Layer-14 vertical boundary
-    const x14 = (13.5 / (n - 1)) * (W - 8) + 4;
-    sctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-    sctx.setLineDash([2, 2]);
-    sctx.beginPath(); sctx.moveTo(x14, 2); sctx.lineTo(x14, H - 2); sctx.stroke();
-    sctx.setLineDash([]);
-
-    // Recall polyline
-    sctx.strokeStyle = '#94a3b8';
-    sctx.lineWidth = 1.6;
-    sctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * (W - 8) + 4;
-      const y = H - 3 - (curve[i] / 70) * (H - 7);
-      if (i === 0) sctx.moveTo(x, y); else sctx.lineTo(x, y);
-    }
-    sctx.stroke();
-
-    // Active layer dot
-    const cx = (curLayer / (n - 1)) * (W - 8) + 4;
-    const cy = H - 3 - (curve[curLayer] / 70) * (H - 7);
-    sctx.fillStyle = curLayer < 6 ? '#ff8a8a' : (curLayer >= 14 ? '#38bdf8' : '#fbbf24');
-    sctx.beginPath(); sctx.arc(cx, cy, 4, 0, Math.PI * 2); sctx.fill();
-  }
-
-  // ---------------- RENDER LOOP ----------------
-  function render() {
-    const W = window.innerWidth, H = window.innerHeight;
-    ctx.fillStyle = '#04060c';
-    ctx.fillRect(0, 0, W, H);
-
-    if (!DATA) { requestAnimationFrame(render); return; }
-
-    if (mode === 's8k') {
-      const img = IMGS.s8k_overview;
-      imgRect = computeFitRect(img);
-      ctx.save();
-      drawRoundedRectPath(ctx, imgRect.x, imgRect.y, imgRect.w, imgRect.h, 12);
-      ctx.clip();
-      ctx.drawImage(img, imgRect.x, imgRect.y, imgRect.w, imgRect.h);
-
-      if (showHeat8k) {
-        const hm = colorizeHeatmap(DATA.scene_8k.layers_28_maps[layerIdx], 0.60);
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(hm, imgRect.x, imgRect.y, imgRect.w, imgRect.h);
-      }
-
-      // Draw Top-1 selected saccade box once at or past Layer 14
-      const [bx1, by1, bx2, by2] = DATA.scene_8k.saccade_boxes_norm[0];
-      const rx = imgRect.x + bx1 * imgRect.w;
-      const ry = imgRect.y + by1 * imgRect.h;
-      const rw = (bx2 - bx1) * imgRect.w;
-      const rh = (by2 - by1) * imgRect.h;
-
-      if (layerIdx >= 14) {
-        // Show crisp native 8K inset directly inside the box!
-        const [ox1, oy1, ox2, oy2] = DATA.scene_8k.roi_norm;
-        const nImg = IMGS.s8k_native_roi;
-        const sx = ((bx1 - ox1) / (ox2 - ox1)) * nImg.naturalWidth;
-        const sy = ((by1 - oy1) / (oy2 - oy1)) * nImg.naturalHeight;
-        const sw = ((bx2 - bx1) / (ox2 - ox1)) * nImg.naturalWidth;
-        const sh = ((by2 - by1) / (oy2 - oy1)) * nImg.naturalHeight;
-        ctx.drawImage(nImg, sx, sy, sw, sh, rx, ry, rw, rh);
-
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2.6;
-        ctx.strokeRect(rx, ry, rw, rh);
-
-        // Callout pill
-        const lbl = 'Native 8K Foveal Crop (Click to Compare 1:1)';
-        ctx.font = '600 11.5px -apple-system, sans-serif';
-        const tw = ctx.measureText(lbl).width + 16;
-        const py = Math.max(imgRect.y + 8, ry - 26);
-        drawRoundedRectPath(ctx, rx, py, tw, 22, 99);
-        ctx.fillStyle = 'rgba(7, 13, 24, 0.90)'; ctx.fill();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)'; ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = '#bae6fd'; ctx.fillText(lbl, rx + 8, py + 14.5);
-      } else {
-        // Dashed hint showing where the actual target is while shallow layers miss it
-        ctx.strokeStyle = 'rgba(255, 138, 138, 0.75)';
-        ctx.setLineDash([5, 4]);
-        ctx.lineWidth = 1.8;
-        ctx.strokeRect(rx, ry, rw, rh);
-        ctx.setLineDash([]);
-        const lbl = layerIdx === 2 ? 'FastV Prunes Here (L2: 8.7% Recall!)' : `Shallow Layer L${layerIdx}: No Target Lock Yet`;
-        ctx.font = '600 11.5px -apple-system, sans-serif';
-        const tw = ctx.measureText(lbl).width + 16;
-        const py = Math.max(imgRect.y + 8, ry - 26);
-        drawRoundedRectPath(ctx, rx, py, tw, 22, 99);
-        ctx.fillStyle = 'rgba(40, 12, 16, 0.88)'; ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 138, 138, 0.75)'; ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = '#fecaca'; ctx.fillText(lbl, rx + 8, py + 14.5);
-      }
-      ctx.restore();
-
-      // Subtle frame border
-      drawRoundedRectPath(ctx, imgRect.x, imgRect.y, imgRect.w, imgRect.h, 12);
-      ctx.strokeStyle = '#1f2d40'; ctx.lineWidth = 1; ctx.stroke();
-
-    } else if (mode === 'street') {
-      const seg = DATA.street_4k[streetIdx];
-      const img4k = IMGS[seg.id + '_4k'];
-      const imgPer = IMGS[seg.id + '_periph'];
-      imgRect = computeFitRect(img4k);
-
-      // Smooth ballistic gaze interpolation
-      gazeX += (targetX - gazeX) * 0.22;
-      gazeY += (targetY - gazeY) * 0.22;
-
-      ctx.save();
-      drawRoundedRectPath(ctx, imgRect.x, imgRect.y, imgRect.w, imgRect.h, 12);
-      ctx.clip();
-
-      // 1. Blurry 252-token peripheral vision across entire 4K scene
-      ctx.drawImage(imgPer, imgRect.x, imgRect.y, imgRect.w, imgRect.h);
-      ctx.fillStyle = 'rgba(4, 8, 16, 0.22)';
-      ctx.fillRect(imgRect.x, imgRect.y, imgRect.w, imgRect.h);
-
-      // Optional real Layer-2 or Layer-{19,20,26} heatmap overlay
-      if (streetHeatMode !== 'off') {
-        const hm = colorizeHeatmap(streetHeatMode === 'l2' ? seg.l2_map : seg.deep_map, 0.52);
-        ctx.drawImage(hm, imgRect.x, imgRect.y, imgRect.w, imgRect.h);
-      }
-
-      // Draw exact H100 crop box outline when snapped or always subtly
-      const [ow, oh] = seg.orig_wh;
-      const [bx1, by1, bx2, by2] = seg.crop_box_px;
-      const hx = imgRect.x + (bx1 / ow) * imgRect.w;
-      const hy = imgRect.y + (by1 / oh) * imgRect.h;
-      const hw = ((bx2 - bx1) / ow) * imgRect.w;
-      const hh = ((by2 - by1) / oh) * imgRect.h;
-      ctx.strokeStyle = 'rgba(126, 226, 168, 0.55)';
-      ctx.setLineDash([5, 4]);
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(hx, hy, hw, hh);
-      ctx.setLineDash([]);
-
-      // 2. Interactive Native-4K Optical Fovea Lens following cursor or snapped to Qwen2.5-VL gaze!
-      const lensW = Math.min(390, imgRect.w * 0.34);
-      const lensH = lensW * 0.58;
-      const cxPx = imgRect.x + gazeX * imgRect.w;
-      const cyPx = imgRect.y + gazeY * imgRect.h;
-      const lx = Math.max(imgRect.x + 8, Math.min(imgRect.x + imgRect.w - lensW - 8, cxPx - lensW * 0.5));
-      const ly = Math.max(imgRect.y + 8, Math.min(imgRect.y + imgRect.h - lensH - 8, cyPx - lensH * 0.5));
-
-      // Subtle Quadtree subdivision halo around the foveal lens
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
-      ctx.lineWidth = 1;
-      for (const pad of [14, 30]) {
-        drawRoundedRectPath(ctx, lx - pad, ly - pad, lensW + pad * 2, lensH + pad * 2, 18);
-        ctx.stroke();
-      }
-
-      // Source crop from crisp 4K image (2.0x magnification when free-roaming; exact H100 box when snapped!)
-      ctx.save();
-      drawRoundedRectPath(ctx, lx, ly, lensW, lensH, 16);
-      ctx.clip();
-      if (autoSnapped) {
-        const cropImg = IMGS[seg.id + '_crop_native'];
-        ctx.drawImage(cropImg, lx, ly, lensW, lensH);
-      } else {
-        const zoom = 1.85;
-        const sw = (lensW / imgRect.w) * img4k.naturalWidth / zoom;
-        const sh = (lensH / imgRect.h) * img4k.naturalHeight / zoom;
-        const sx = Math.max(0, Math.min(img4k.naturalWidth - sw, gazeX * img4k.naturalWidth - sw * 0.5));
-        const sy = Math.max(0, Math.min(img4k.naturalHeight - sh, gazeY * img4k.naturalHeight - sh * 0.5));
-        ctx.drawImage(img4k, sx, sy, sw, sh, lx, ly, lensW, lensH);
-      }
-      ctx.restore();
-
-      // Glowing iris border + label
-      drawRoundedRectPath(ctx, lx, ly, lensW, lensH, 16);
-      ctx.strokeStyle = autoSnapped ? '#7ee2a8' : '#38bdf8';
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-
-      const tagTxt = autoSnapped
-        ? `H100 L19/20/26 Crop [${bx1},${by1}..${bx2},${by2}] · ${seg.foveal_tokens} Native Tok`
-        : 'Interactive 4K Fovea (Move Mouse / Drag Finger)';
-      ctx.font = '600 11px -apple-system, sans-serif';
-      const tw = ctx.measureText(tagTxt).width + 16;
-      const ty = ly > imgRect.y + 32 ? ly - 26 : ly + lensH + 6;
-      drawRoundedRectPath(ctx, lx + (lensW - tw) * 0.5, ty, tw, 21, 99);
-      ctx.fillStyle = 'rgba(7, 13, 24, 0.90)'; ctx.fill();
-      ctx.strokeStyle = autoSnapped ? 'rgba(126,226,168,0.65)' : 'rgba(56,189,248,0.65)';
-      ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = autoSnapped ? '#bbf7d0' : '#bae6fd';
-      ctx.fillText(tagTxt, lx + (lensW - tw) * 0.5 + 8, ty + 14);
-
-      ctx.restore();
-      drawRoundedRectPath(ctx, imgRect.x, imgRect.y, imgRect.w, imgRect.h, 12);
-      ctx.strokeStyle = '#1f2d40'; ctx.lineWidth = 1; ctx.stroke();
-
-    } else if (mode === 'desktop') {
-      const img = IMGS.desktop_full;
-      const dk = DATA.desktop_3turn;
-      const turn = dk.turns[deskTurn];
-      imgRect = computeFitRect(img);
-
-      ctx.save();
-      drawRoundedRectPath(ctx, imgRect.x, imgRect.y, imgRect.w, imgRect.h, 12);
-      ctx.clip();
-      ctx.drawImage(img, imgRect.x, imgRect.y, imgRect.w, imgRect.h);
-
-      const [ht, wt] = dk.grid_hw;
-      const sx = imgRect.w / wt, sy = imgRect.h / ht;
-
-      if (deskMethod === 'fastv') {
-        // Draw genuine FastV Turn-1 Layer-2 pruned black-hole mask!
-        const kept = new Set(dk.fastv_t1_kept);
-        ctx.fillStyle = 'rgba(4, 7, 15, 0.86)';
-        for (let r = 0; r < ht; r++) {
-          for (let c = 0; c < wt; c++) {
-            if (!kept.has(r * wt + c)) {
-              ctx.fillRect(imgRect.x + c * sx, imgRect.y + r * sy, sx + 0.6, sy + 0.6);
-            }
-          }
-        }
-      } else {
-        // Draw genuine adaptive 2D Quadtree mesh for this turn!
-        const mesh = (turn.meshes && (turn.meshes['256'] || turn.meshes['160'] || turn.meshes['320'])) || [];
-        const cols = {
-          8: ['rgba(59,130,246,0.55)', 'rgba(59,130,246,0.03)'],
-          4: ['rgba(6,182,212,0.62)', 'rgba(6,182,212,0.05)'],
-          2: ['rgba(245,158,11,0.78)', 'rgba(245,158,11,0.08)'],
-          1: ['rgba(56,189,248,0.95)', 'rgba(56,189,248,0.16)'],
-        };
-        for (const [r0, c0, s] of mesh) {
-          const [st, fl] = cols[s] || cols[1];
-          const mx = imgRect.x + c0 * sx, my = imgRect.y + r0 * sy;
-          ctx.fillStyle = fl; ctx.fillRect(mx, my, s * sx, s * sy);
-          ctx.strokeStyle = st; ctx.lineWidth = s === 1 ? 1.5 : 0.85;
-          ctx.strokeRect(mx, my, s * sx, s * sy);
-        }
-      }
-
-      // Ground-truth target box
-      const [gx1, gy1, gx2, gy2] = turn.gt_bbox;
-      ctx.strokeStyle = '#22c55e';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(
-        imgRect.x + gx1 * imgRect.w, imgRect.y + gy1 * imgRect.h,
-        (gx2 - gx1) * imgRect.w, (gy2 - gy1) * imgRect.h
-      );
-
-      // Predicted click marker
-      const clk = deskMethod === 'ours' ? turn.ours_click : turn.fastv_click;
-      const isHit = deskMethod === 'ours' ? turn.ours_hit : turn.fastv_hit;
-      const cx = imgRect.x + clk[0] * imgRect.w;
-      const cy = imgRect.y + clk[1] * imgRect.h;
-
-      ctx.beginPath(); ctx.arc(cx, cy, 18, 0, Math.PI * 2);
-      ctx.strokeStyle = isHit ? 'rgba(34,197,94,0.85)' : 'rgba(239,68,68,0.9)';
-      ctx.lineWidth = 2.5; ctx.stroke();
-
-      ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2);
-      ctx.fillStyle = isHit ? '#facc15' : '#ef4444'; ctx.fill();
-      ctx.strokeStyle = '#04060c'; ctx.lineWidth = 2; ctx.stroke();
-
-      const cLbl = isHit
-        ? `HIT · Turn ${turn.turn} (${turn.ours_ms} ms, ${turn.global_vit_ms} ms Global ViT)`
-        : `MISS · FastV Pruned Target on Turn 1!`;
-      ctx.font = '700 12px -apple-system, sans-serif';
-      const tw = ctx.measureText(cLbl).width + 18;
-      const lx = Math.max(imgRect.x + 10, Math.min(imgRect.x + imgRect.w - tw - 10, cx - tw * 0.5));
-      const ly = cy > imgRect.y + 44 ? cy - 42 : cy + 24;
-      drawRoundedRectPath(ctx, lx, ly, tw, 25, 99);
-      ctx.fillStyle = isHit ? 'rgba(7, 26, 18, 0.92)' : 'rgba(42, 10, 14, 0.94)'; ctx.fill();
-      ctx.strokeStyle = isHit ? '#22c55e' : '#ef4444'; ctx.lineWidth = 1.2; ctx.stroke();
-      ctx.fillStyle = isHit ? '#bbf7d0' : '#fecaca';
-      ctx.fillText(cLbl, lx + 9, ly + 16.5);
-
-      ctx.restore();
-      drawRoundedRectPath(ctx, imgRect.x, imgRect.y, imgRect.w, imgRect.h, 12);
-      ctx.strokeStyle = '#1f2d40'; ctx.lineWidth = 1; ctx.stroke();
-    }
-
-    requestAnimationFrame(render);
-  }
-
-  // ---------------- UI SYNC ----------------
-  function stopPlay() {
-    playingLayers = false;
-    if (playTimer) { clearInterval(playTimer); playTimer = null; }
-  }
-
-  function startPlayLayers() {
-    stopPlay();
-    playingLayers = true;
-    layerIdx = 0;
-    syncLayerUI();
-    playTimer = setInterval(() => {
-      if (layerIdx >= 26) {
-        stopPlay();
-        syncLayerUI();
-        return;
-      }
-      layerIdx++;
-      syncLayerUI();
-    }, 155);
-  }
-
-  function syncLayerUI() {
-    const sl = document.getElementById('layer-slider');
-    const rd = document.getElementById('layer-readout');
-    const btn = document.getElementById('btn-play-l');
-    const sp = document.getElementById('spark');
-    if (sl) sl.value = String(layerIdx);
-    if (rd && DATA) {
-      const r512 = DATA.phase_curve_512[layerIdx];
-      const tag = layerIdx === 2 ? 'FastV!' : (layerIdx < 6 ? 'Blind' : (layerIdx === 14 ? 'ONSET!' : (layerIdx >= 19 ? 'Grounded' : 'Mid')));
-      const col = layerIdx < 6 ? '#ff8a8a' : (layerIdx >= 14 ? '#7ee2a8' : '#fbbf24');
-      rd.innerHTML = `Layer <span style="color:${col}">L${String(layerIdx).padStart(2,'0')}</span> · ${r512.toFixed(1)}% <small style="color:${col}">(${tag})</small>`;
-    }
-    if (btn) btn.textContent = playingLayers ? '⏸ Pause' : '▶ Play L0→L27';
-    if (sp) drawSparkline(sp, layerIdx);
-  }
-
-  function updateProbeAndControls() {
-    const sub = document.getElementById('sub-controls');
-    const subtitle = document.getElementById('subtitle');
-    const pTitle = document.getElementById('probe-title');
-    const pTag = document.getElementById('probe-tag');
-    const pQ = document.getElementById('probe-q');
-    const pRows = document.getElementById('probe-rows');
-    const pNote = document.getElementById('probe-note');
-
-    document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
-
-    if (mode === 's8k') {
-      const s = DATA.scene_8k;
-      subtitle.textContent = 'Scrub all 28 real H100 decoder layers of Qwen2.5-VL-7B · Watch spatial grounding ignite at Layer 14';
-      pTitle.textContent = `8K Scene · ${s.orig_size[0]}×${s.orig_size[1]}`;
-      pTag.textContent = '28 Real Layers';
-      pQ.textContent = `Q: "${s.question}"`;
-      pRows.innerHTML = `
-        <tr class="ours"><td>Prefix-KV Ours (512t)</td><td class="ok">✓ ${s.pred_ours_text}</td><td class="num ok">${s.ours_ms} ms</td></tr>
-        <tr><td>Uniform-512 (512t)</td><td class="bad">✗ ${s.pred_u512_text.split(' ')[0]}</td><td class="num">${s.u512_ms} ms</td></tr>
-        <tr><td>Capped High-Res (3,584t)</td><td class="bad">✗ ${s.pred_nat3584_text.split(' ')[0]}</td><td class="num bad">${s.nat3584_ms} ms</td></tr>
-      `;
-      pNote.textContent = 'Even 3,584 tokens caps 8K by ~10×, blurring the white board. Our foveal crop pulls true 1:1 native 8K pixels at 2.45× lower latency.';
-
-      sub.innerHTML = `
-        <div id="layer-strip">
-          <button class="pill cyan" id="btn-play-l" style="padding:4px 10px; font-size:12px;">▶ Play L0→L27</button>
-          <input id="layer-slider" type="range" min="0" max="27" value="${layerIdx}">
-          <canvas id="spark" width="132" height="28"></canvas>
-          <span id="layer-readout"></span>
-        </div>
-        <button class="pill ${showHeat8k ? 'on' : ''}" id="btn-heat-8k">Heatmap</button>
-        <button class="pill cyan" id="btn-open-loupe-8k">🔍 1:1 Optical Wipe Loupe</button>
-      `;
-      syncLayerUI();
-      document.getElementById('layer-slider').addEventListener('input', (e) => {
-        stopPlay(); layerIdx = Number(e.target.value); syncLayerUI();
-      });
-      document.getElementById('btn-play-l').addEventListener('click', () => {
-        if (playingLayers) { stopPlay(); syncLayerUI(); } else startPlayLayers();
-      });
-      document.getElementById('btn-heat-8k').addEventListener('click', () => {
-        showHeat8k = !showHeat8k; updateProbeAndControls();
-      });
-      document.getElementById('btn-open-loupe-8k').addEventListener('click', () => openLoupe8k());
-
-    } else if (mode === 'street') {
-      stopPlay();
-      const seg = DATA.street_4k[streetIdx];
-      subtitle.textContent = 'Move your mouse or finger anywhere to inspect 4K details through a 512-token fovea · Click Snap for real Qwen2.5-VL gaze';
-      pTitle.textContent = `4K Times Square · ${seg.orig_wh[0]}×${seg.orig_wh[1]}`;
-      pTag.textContent = `${seg.persistent_kv_mib} MiB KV`;
-      pQ.textContent = `Q: "${seg.question}"`;
-      pRows.innerHTML = `
-        <tr class="ours"><td>Prefix-KV Ours (${seg.prefix_tokens}g+${seg.foveal_tokens}f)</td><td class="ok">✓ ${seg.ours_answer}</td><td class="num ok">${seg.ours_prefill_ms} ms</td></tr>
-        <tr><td>Uniform-512 (Blurry)</td><td class="bad">✗ ${seg.uniform512_answer}</td><td class="num">Blurry</td></tr>
-        <tr><td>Capped High-Res (~3.2K t)</td><td>Full Frame</td><td class="num bad">${seg.capped_highres_prefill_ms} ms</td></tr>
-      `;
-      pNote.textContent = `Prefill is ${(seg.capped_highres_prefill_ms / seg.ours_prefill_ms).toFixed(2)}× faster than Capped High-Res while reading fine signage that Uniform-512 hallucinates.`;
-
-      sub.innerHTML = `
-        <button class="pill ${streetIdx === 0 ? 'on' : ''}" id="st-0">Broadway Marquee</button>
-        <button class="pill ${streetIdx === 1 ? 'on' : ''}" id="st-1">Stone Monument</button>
-        <button class="pill cyan ${autoSnapped ? 'on' : ''}" id="st-snap">🎯 Snap to Qwen Gaze</button>
-        <button class="pill ${streetHeatMode === 'l2' ? 'danger on' : ''}" id="st-hl2">L2 (FastV Blind)</button>
-        <button class="pill ${streetHeatMode === 'deep' ? 'on' : ''}" id="st-hdeep">L19/20/26 Heat</button>
-        <button class="pill cyan" id="st-loupe">🔍 Crop Wipe</button>
-      `;
-      document.getElementById('st-0').addEventListener('click', () => selectStreet(0));
-      document.getElementById('st-1').addEventListener('click', () => selectStreet(1));
-      document.getElementById('st-snap').addEventListener('click', () => {
-        autoSnapped = true;
-        targetX = seg.crop_center_norm[0]; targetY = seg.crop_center_norm[1];
-        updateProbeAndControls();
-      });
-      document.getElementById('st-hl2').addEventListener('click', () => {
-        streetHeatMode = streetHeatMode === 'l2' ? 'off' : 'l2'; updateProbeAndControls();
-      });
-      document.getElementById('st-hdeep').addEventListener('click', () => {
-        streetHeatMode = streetHeatMode === 'deep' ? 'off' : 'deep'; updateProbeAndControls();
-      });
-      document.getElementById('st-loupe').addEventListener('click', () => openLoupeStreet());
-
-    } else if (mode === 'desktop') {
-      stopPlay();
-      const turn = DATA.desktop_3turn.turns[deskTurn];
-      subtitle.textContent = '3-Turn Stateful OS GUI Session · Compare 0 ms Global-ViT Prefix-KV Re-Foveation vs. FastV Layer-2 Permanent Pruning';
-      pTitle.textContent = `Desktop GUI · Turn ${turn.turn} of 3`;
-      pTag.textContent = turn.global_vit_ms === 0 ? '0 ms Global ViT!' : '21 MiB Prefix-KV';
-      pQ.textContent = `Turn ${turn.turn} Command: "${turn.instruction}"`;
-      pRows.innerHTML = `
-        <tr class="ours"><td>Prefix-KV Ours (384g+128f)</td><td class="ok">${turn.ours_hit ? '✓ HIT (3/3)' : '✗ MISS'}</td><td class="num ok">${turn.ours_ms} ms</td></tr>
-        <tr><td>FastV-512 (L2 Pruned T1)</td><td class="${turn.fastv_hit ? 'ok' : 'bad'}">${turn.fastv_hit ? '✓ HIT (T1 only)' : '✗ BLIND VOID'}</td><td class="num">85% dropped</td></tr>
-      `;
-      pNote.textContent = turn.global_vit_ms === 0
-        ? 'Turn ' + turn.turn + ' reuses Turn 1’s cached 21 MiB Prefix-KV (0 ms global ViT) and morphs the Quadtree onto the new icon. FastV deleted this region on Turn 1.'
-        : 'Turn 1 encodes the 384-token overview once into persistent Prefix-KV (7.0× smaller than 147 MiB capped high-res). Click Turn 2 & Turn 3 below!';
-
-      sub.innerHTML = `
-        <button class="pill ${deskTurn === 0 ? 'on' : ''}" id="dk-t0">Turn 1: Protect PC</button>
-        <button class="pill ${deskTurn === 1 ? 'on' : ''}" id="dk-t1">Turn 2: Get Organized <small>0ms ViT</small></button>
-        <button class="pill ${deskTurn === 2 ? 'on' : ''}" id="dk-t2">Turn 3: Touch Keyboard <small>0ms ViT</small></button>
-        <button class="pill ${deskMethod === 'ours' ? 'on' : ''}" id="dk-ours">Ours: Prefix-KV Quadtree</button>
-        <button class="pill danger ${deskMethod === 'fastv' ? 'on' : ''}" id="dk-fastv">FastV: L2 Black-Hole Mask</button>
-      `;
-      document.getElementById('dk-t0').addEventListener('click', () => { deskTurn = 0; updateProbeAndControls(); });
-      document.getElementById('dk-t1').addEventListener('click', () => { deskTurn = 1; updateProbeAndControls(); });
-      document.getElementById('dk-t2').addEventListener('click', () => { deskTurn = 2; updateProbeAndControls(); });
-      document.getElementById('dk-ours').addEventListener('click', () => { deskMethod = 'ours'; updateProbeAndControls(); });
-      document.getElementById('dk-fastv').addEventListener('click', () => { deskMethod = 'fastv'; updateProbeAndControls(); });
-    }
-  }
-
-  function selectStreet(idx) {
-    streetIdx = idx;
-    autoSnapped = true;
-    const seg = DATA.street_4k[streetIdx];
-    targetX = seg.crop_center_norm[0];
-    targetY = seg.crop_center_norm[1];
-    updateProbeAndControls();
-  }
-
-  // ---------------- OPTICAL WIPE LOUPE ----------------
-  let loupeSplit = 0.50;
-  function setLoupeSplit(frac) {
-    loupeSplit = Math.max(0.05, Math.min(0.95, frac));
-    const pct = (loupeSplit * 100).toFixed(2) + '%';
-    document.getElementById('loupe-right-clip').style.clipPath = `inset(0 0 0 ${pct})`;
-    document.getElementById('loupe-divider').style.left = pct;
-    document.getElementById('loupe-handle').style.left = pct;
-  }
-
-  function openLoupe8k() {
-    const s = DATA.scene_8k;
-    const isU = s8kCompare === 'u512';
-    document.getElementById('loupe-title').textContent = '1:1 Native 8K Foveal Crop vs. Baseline Tokens (Drag Divider)';
-    document.getElementById('loupe-left-img').src = isU ? 'assets/s8k_u512_roi.webp' : 'assets/s8k_nat3584_roi.webp';
-    document.getElementById('loupe-right-img').src = 'assets/s8k_native_roi.webp';
-    document.getElementById('loupe-lbl-l').textContent = isU
-      ? `Uniform-512 → "${s.pred_u512_text.split(' ')[0]}" ✗`
-      : `Capped-3584 (${s.nat3584_ms} ms) → "${s.pred_nat3584_text.split(' ')[0]}" ✗`;
-    document.getElementById('loupe-lbl-r').textContent = `Prefix-KV 1:1 8K (${s.ours_ms} ms) → "${s.pred_ours_text}" ✓`;
-    document.getElementById('loupe-switch').innerHTML = `
-      <button class="pill ${isU ? 'on' : ''}" id="sw-u512" style="padding:4px 10px;font-size:11.5px;">vs. Uniform-512</button>
-      <button class="pill ${!isU ? 'on' : ''}" id="sw-nat" style="padding:4px 10px;font-size:11.5px;">vs. Capped-3584</button>
-    `;
-    document.getElementById('sw-u512').onclick = () => { s8kCompare = 'u512'; openLoupe8k(); };
-    document.getElementById('sw-nat').onclick = () => { s8kCompare = 'nat3584'; openLoupe8k(); };
-    document.getElementById('loupe').hidden = false;
-    setLoupeSplit(0.48);
-  }
-
-  function openLoupeStreet() {
-    const seg = DATA.street_4k[streetIdx];
-    document.getElementById('loupe-title').textContent = `4K Times Square (${seg.label}) · Exact H100 Crop vs. Uniform-512`;
-    document.getElementById('loupe-left-img').src = `assets/${seg.id}_crop_u512.webp`;
-    document.getElementById('loupe-right-img').src = `assets/${seg.id}_crop_native.webp`;
-    document.getElementById('loupe-lbl-l').textContent = `Uniform-512 → "${seg.uniform512_answer}" ✗`;
-    document.getElementById('loupe-lbl-r').textContent = `Prefix-KV Native (${seg.ours_prefill_ms} ms) → "${seg.ours_answer}" ✓`;
-    document.getElementById('loupe-switch').innerHTML = '';
-    document.getElementById('loupe').hidden = false;
-    setLoupeSplit(0.48);
-  }
-
-  const lWrap = document.getElementById('loupe-wrap');
-  let draggingLoupe = false;
-  function updateLoupePtr(clientX) {
-    const r = lWrap.getBoundingClientRect();
-    setLoupeSplit((clientX - r.left) / r.width);
-  }
-  lWrap.addEventListener('pointerdown', (e) => { draggingLoupe = true; updateLoupePtr(e.clientX); });
-  window.addEventListener('pointermove', (e) => { if (draggingLoupe) updateLoupePtr(e.clientX); });
-  window.addEventListener('pointerup', () => { draggingLoupe = false; });
-  document.getElementById('loupe-close').addEventListener('click', () => { document.getElementById('loupe').hidden = true; });
-
-  // ---------------- CANVAS POINTER INTERACTION ----------------
-  function handleStagePointer(e, isClick = false) {
-    if (!DATA) return;
-    const x = (e.clientX - imgRect.x) / imgRect.w;
-    const y = (e.clientY - imgRect.y) / imgRect.h;
-    if (x < 0 || x > 1 || y < 0 || y > 1) return;
-
-    if (mode === 'street') {
-      autoSnapped = false;
-      targetX = x; targetY = y;
-      const snapBtn = document.getElementById('st-snap');
-      if (snapBtn) snapBtn.classList.remove('on');
-    } else if (mode === 's8k' && isClick && layerIdx >= 14) {
-      const [bx1, by1, bx2, by2] = DATA.scene_8k.saccade_boxes_norm[0];
-      if (x >= bx1 - 0.04 && x <= bx2 + 0.04 && y >= by1 - 0.04 && y <= by2 + 0.04) {
-        openLoupe8k();
-      }
-    }
-  }
-  canvas.addEventListener('pointermove', (e) => {
-    if (mode === 'street' && (e.pointerType === 'mouse' || pointerActive)) handleStagePointer(e, false);
-  });
-  canvas.addEventListener('pointerdown', (e) => {
-    pointerActive = true; handleStagePointer(e, true);
-  });
-  window.addEventListener('pointerup', () => { pointerActive = false; });
-
-  // Mode buttons & Telemetry collapse
-  document.querySelectorAll('[data-mode]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      mode = btn.dataset.mode;
-      document.getElementById('loupe').hidden = true;
-      if (mode === 'street') selectStreet(streetIdx);
-      else updateProbeAndControls();
+    const mat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: l === 2 || l === 14 || l === 19 || l === 26 ? 0.82 : 0.44,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
     });
-  });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = yOfLayer(l);
+    mesh.userData = { layer: l, baseOpacity: mat.opacity };
+    group8k.add(mesh);
+    layerMeshes.push(mesh);
 
-  document.getElementById('probe-toggle').addEventListener('click', () => {
-    const pr = document.getElementById('probe');
-    pr.classList.toggle('collapsed');
-    document.getElementById('probe-toggle').textContent = pr.classList.contains('collapsed') ? '+' : '−';
-  });
-
-  // Live GPU modal
-  const gpuModal = document.getElementById('gpu-modal');
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('api')) document.getElementById('gpu-url-input').value = params.get('api');
-  document.getElementById('btn-gpu-modal').addEventListener('click', () => { gpuModal.hidden = false; });
-  document.getElementById('gpu-close').addEventListener('click', () => { gpuModal.hidden = true; });
-  document.getElementById('gpu-open').addEventListener('click', () => {
-    const u = document.getElementById('gpu-url-input').value.trim();
-    if (u) window.open(u, '_blank', 'noopener');
-  });
-
-  // ---------------- BOOTSTRAP ----------------
-  async function init() {
-    DATA = await fetch('data.json').then(r => r.json());
-    await Promise.all([
-      loadImage('s8k_overview', 'assets/s8k_overview.webp'),
-      loadImage('s8k_native_roi', 'assets/s8k_native_roi.webp'),
-      loadImage('desktop_full', 'assets/desktop_full.webp'),
-      loadImage('ts_broadway_4k', 'assets/ts_broadway_4k.webp'),
-      loadImage('ts_broadway_periph', 'assets/ts_broadway_periph.webp'),
-      loadImage('ts_broadway_crop_native', 'assets/ts_broadway_crop_native.webp'),
-      loadImage('ts_duffy_4k', 'assets/ts_duffy_4k.webp'),
-      loadImage('ts_duffy_periph', 'assets/ts_duffy_periph.webp'),
-      loadImage('ts_duffy_crop_native', 'assets/ts_duffy_crop_native.webp'),
-    ]);
-    const ld = document.getElementById('load');
-    ld.style.opacity = '0';
-    setTimeout(() => ld.remove(), 360);
-
-    // Start on mobile with probe collapsed if very narrow so canvas shines first
-    if (window.innerWidth < 540) {
-      document.getElementById('probe').classList.add('collapsed');
-      document.getElementById('probe-toggle').textContent = '+';
-    }
-    updateProbeAndControls();
-    requestAnimationFrame(render);
-    // Automatically run the dramatic Layer 0 -> Layer 27 awakening once on first load!
-    setTimeout(() => startPlayLayers(), 450);
+    // Subtle hairline layer frame on key layers (and highlightable for any layer)
+    const fr = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(FW, 0.002, FD)),
+      new THREE.LineBasicMaterial({
+        color: l === 2 ? 0xfb7185 : (l === 14 ? 0x38bdf8 : (l === 19 || l === 26 ? 0x6ee7b7 : 0x1e334d)),
+        transparent: true,
+        opacity: (l === 2 || l === 14 || l === 19 || l === 26) ? 0.65 : 0.14,
+      })
+    );
+    fr.position.y = yOfLayer(l);
+    group8k.add(fr);
+    layerFrames.push(fr);
   }
-  init();
-})();
+
+  // 3. Layer-14 Phase Boundary Translucent Plane (y between L13 & L14)
+  const y14 = yOfLayer(14) - LSTEP * 0.45;
+  const p14Mat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8, transparent: true, opacity: 0.075, side: THREE.DoubleSide, depthWrite: false,
+  });
+  const p14 = new THREE.Mesh(new THREE.PlaneGeometry(FW + 1.4, FD + 1.2), p14Mat);
+  p14.rotation.x = -Math.PI / 2;
+  p14.position.y = y14;
+  group8k.add(p14);
+
+  const p14Edge = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(FW + 1.4, 0.004, FD + 1.2)),
+    new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 })
+  );
+  p14Edge.position.y = y14;
+  group8k.add(p14Edge);
+
+  const lbl14 = makeTextPlane('PHASE BOUNDARY · L14 ONSET (10.4% → 43.5%)', {
+    color: '#7dd3fc', border: 'rgba(56,189,248,0.8)', scale: 0.0052,
+  });
+  lbl14.position.set(-3.1, y14 + 0.16, FD * 0.5 + 0.72);
+  group8k.add(lbl14);
+
+  const lbl02 = makeTextPlane('L02 · FASTV PRUNES BLIND (8.7% RECALL)', {
+    color: '#fda4af', border: 'rgba(251,113,133,0.75)', scale: 0.0048,
+  });
+  lbl02.position.set(-3.3, yOfLayer(2) + 0.14, FD * 0.5 + 0.45);
+  group8k.add(lbl02);
+
+  // 4. Vertical Recall@1 3D Ribbon Attached to the Left Spine of the Tower (phase_transition.json!)
+  const spineX = -FW * 0.5 - 0.65;
+  const spineZ = FD * 0.5;
+  const spineLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(spineX, Y0, spineZ),
+      new THREE.Vector3(spineX, yOfLayer(27), spineZ),
+    ]),
+    new THREE.LineBasicMaterial({ color: 0x334e6e })
+  );
+  group8k.add(spineLine);
+
+  const curve512 = data.phase_curve_512;
+  for (let l = 0; l < 28; l++) {
+    const rPct = curve512[l];
+    const barLen = (rPct / 65.0) * 1.45;
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(barLen, 0.07, 0.07),
+      new THREE.MeshBasicMaterial({
+        color: l < 6 ? 0xfb7185 : (l >= 14 ? (l === 26 || l === 19 ? 0x6ee7b7 : 0x38bdf8) : 0xfbbf24),
+        transparent: true, opacity: 0.9,
+      })
+    );
+    bar.position.set(spineX - barLen * 0.5 - 0.05, yOfLayer(l), spineZ);
+    group8k.add(bar);
+  }
+  const lblSpine = makeTextPlane('GT BBOX RECALL@1 (512t)', {
+    color: '#94a3b8', border: 'rgba(148,163,184,0.35)', scale: 0.0042,
+  });
+  lblSpine.position.set(spineX - 0.75, yOfLayer(27) + 0.34, spineZ);
+  group8k.add(lblSpine);
+
+  // 5. Volumetric Grounding Ray-Beam from L26 -> L14 -> 8K Floor Target Box!
+  beamGroup = new THREE.Group();
+  const [bx1, by1, bx2, by2] = s8.saccade_boxes_norm[0];
+  const wx1 = (bx1 - 0.5) * FW, wx2 = (bx2 - 0.5) * FW;
+  const wz1 = (by1 - 0.5) * FD, wz2 = (by2 - 0.5) * FD;
+  const wcx = (wx1 + wx2) * 0.5, wcz = (wz1 + wz2) * 0.5;
+  const bw = wx2 - wx1, bd = wz2 - wz1;
+
+  // Target rectangle on 8K floor
+  const targetRect = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(bw, 0.02, bd)),
+    new THREE.LineBasicMaterial({ color: 0x38bdf8 })
+  );
+  targetRect.position.set(wcx, 0.02, wcz);
+  beamGroup.add(targetRect);
+
+  // 4 Vertical corner laser rays from L26 straight down to the 8K floor!
+  const yTop = yOfLayer(26) + 0.12;
+  const corners = [[wx1, wz1], [wx2, wz1], [wx2, wz2], [wx1, wz2]];
+  for (const [cx, cz] of corners) {
+    const ray = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(cx, 0.02, cz),
+        new THREE.Vector3(cx, yTop, cz),
+      ]),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.62 })
+    );
+    beamGroup.add(ray);
+  }
+  // Translucent cyan volumetric beam column
+  const colVol = new THREE.Mesh(
+    new THREE.BoxGeometry(bw, yTop - yOfLayer(14), bd),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8, transparent: true, opacity: 0.075, blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  colVol.position.set(wcx, (yTop + yOfLayer(14)) * 0.5, wcz);
+  beamGroup.add(colVol);
+  group8k.add(beamGroup);
+
+  // 6. Floating 3D Optical Comparison Stage (Levitating 1:1 Native 8K Crop vs Blurry Baseline!)
+  levCropGroup = new THREE.Group();
+  const stageX = FW * 0.5 + 3.2;
+  const stageZ = 0.35;
+  const plateW = 4.2, plateH = 2.65;
+
+  // Curved optic-fiber spline connecting 8K floor target -> levitating 1:1 native plate
+  const fiberCurve = new THREE.CubicBezierCurve3(
+    new THREE.Vector3(wcx, 0.06, wcz),
+    new THREE.Vector3(wcx + 2.4, 2.2, wcz + 1.0),
+    new THREE.Vector3(stageX - 2.6, 4.4, stageZ + 0.6),
+    new THREE.Vector3(stageX - plateW * 0.5, 4.35, stageZ)
+  );
+  const fiberLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(fiberCurve.getPoints(48)),
+    new THREE.LineBasicMaterial({ color: 0x6ee7b7, transparent: true, opacity: 0.85 })
+  );
+  levCropGroup.add(fiberLine);
+
+  // Top floating crystal plate: 1:1 Native 8K Foveal Crop
+  const nativeCard = new THREE.Group();
+  nativeCard.position.set(stageX, 4.35, stageZ);
+  nativeCard.rotation.y = -0.34;
+  const nativeMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(plateW, plateH),
+    new THREE.MeshBasicMaterial({ map: tNative, side: THREE.DoubleSide })
+  );
+  nativeCard.add(nativeMesh);
+  nativeCard.add(new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(plateW + 0.06, plateH + 0.06, 0.03)),
+    new THREE.LineBasicMaterial({ color: 0x6ee7b7 })
+  ));
+  const nativeLbl = makeTextPlane(`✓ PREFIX-KV 1:1 8K (${s8.ours_ms} ms) → "${s8.pred_ours_text}"`, {
+    color: '#6ee7b7', border: 'rgba(110,231,183,0.85)', scale: 0.0046,
+  });
+  nativeLbl.position.set(0, plateH * 0.5 + 0.28, 0.05);
+  nativeCard.add(nativeLbl);
+  levCropGroup.add(nativeCard);
+
+  // Bottom floating ghost plate: Uniform-512 / Capped-3584 Blurry Comparison
+  const baseCard = new THREE.Group();
+  baseCard.position.set(stageX, 1.32, stageZ);
+  baseCard.rotation.y = -0.34;
+  baseCropMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(plateW, plateH),
+    new THREE.MeshBasicMaterial({ map: tU512, side: THREE.DoubleSide })
+  );
+  baseCard.add(baseCropMesh);
+  baseCard.add(new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(plateW + 0.06, plateH + 0.06, 0.03)),
+    new THREE.LineBasicMaterial({ color: 0xfb7185 })
+  ));
+  baseCropLabel = makeTextPlane(`✗ UNIFORM-512 (${s8.u512_ms} ms) → "TOPTRACER"`, {
+    color: '#fda4af', border: 'rgba(251,113,133,0.8)', scale: 0.0046,
+  });
+  baseCropLabel.position.set(0, -plateH * 0.5 - 0.26, 0.05);
+  baseCard.add(baseCropLabel);
+  levCropGroup.add(baseCard);
+
+  group8k.add(levCropGroup);
+
+  // 7. Scanning Forward-Pass Wave Plane
+  scanPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(FW + 1.0, FD + 0.8),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
+    })
+  );
+  scanPlane.rotation.x = -Math.PI / 2;
+  group8k.add(scanPlane);
+}
+
+function buildDesktop3TurnApparatus(data, tDesk) {
+  const dk = data.desktop_3turn;
+  const DW = 10.6, DD = 6.0;
+
+  // Obsidian plinth + Desktop Screenshot Floor
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(DW + 0.26, 0.16, DD + 0.26),
+    new THREE.MeshStandardMaterial({ color: 0x0a101d, roughness: 0.7, metalness: 0.35 })
+  );
+  plinth.position.y = -0.09;
+  groupDesk.add(plinth);
+
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(DW, DD),
+    new THREE.MeshBasicMaterial({ map: tDesk })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = 0.002;
+  groupDesk.add(floor);
+
+  const [ht, wt] = dk.grid_hw;
+
+  // Build FastV Turn-1 Black-Hole Pruned Slab (texture painted from real `fastv_t1_kept`)
+  const fvC = document.createElement('canvas');
+  fvC.width = 512; fvC.height = 288;
+  const fctx = fvC.getContext('2d');
+  const kept = new Set(dk.fastv_t1_kept);
+  const cw = fvC.width / wt, ch = fvC.height / ht;
+  fctx.clearRect(0, 0, fvC.width, fvC.height);
+  for (let r = 0; r < ht; r++) {
+    for (let c = 0; c < wt; c++) {
+      if (!kept.has(r * wt + c)) {
+        fctx.fillStyle = 'rgba(5, 7, 14, 0.90)';
+        fctx.fillRect(c * cw, r * ch, cw + 0.7, ch + 0.7);
+      } else {
+        fctx.strokeStyle = 'rgba(251, 113, 133, 0.35)';
+        fctx.strokeRect(c * cw, r * ch, cw, ch);
+      }
+    }
+  }
+  const fvTex = new THREE.CanvasTexture(fvC);
+  deskFastvSlab = new THREE.Group();
+  const fvMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(DW, DD),
+    new THREE.MeshBasicMaterial({ map: fvTex, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+  );
+  fvMesh.rotation.x = -Math.PI / 2;
+  fvMesh.position.y = 0.45;
+  deskFastvSlab.add(fvMesh);
+  const fvLbl = makeTextPlane('FASTV LAYER-2 MASK · 85% OF SCREEN PERMANENTLY DELETED AFTER TURN 1', {
+    color: '#fda4af', border: 'rgba(251,113,133,0.85)', scale: 0.0046,
+  });
+  fvLbl.position.set(0, 0.72, DD * 0.5 + 0.48);
+  deskFastvSlab.add(fvLbl);
+  deskFastvSlab.visible = false;
+  groupDesk.add(deskFastvSlab);
+
+  // Build 3 Floating Turn Planes stacked vertically (Turn 1 -> Turn 2 -> Turn 3!)
+  const yTurns = [1.45, 3.05, 4.65];
+  dk.turns.forEach((turn, idx) => {
+    const tg = new THREE.Group();
+    const yT = yTurns[idx];
+
+    // Paint genuine 2D Quadtree mesh onto a crisp transparent canvas plane
+    const qc = document.createElement('canvas');
+    qc.width = 768; qc.height = 432;
+    const qx = qc.getContext('2d');
+    const sw = qc.width / wt, sh = qc.height / ht;
+    const mesh = (turn.meshes && (turn.meshes['256'] || turn.meshes['160'] || turn.meshes['320'])) || [];
+    const cmap = { 8: '#3b82f6', 4: '#06b6d4', 2: '#f59e0b', 1: '#38bdf8' };
+    for (const [r0, c0, s] of mesh) {
+      qx.strokeStyle = cmap[s] || '#38bdf8';
+      qx.lineWidth = s === 1 ? 2.0 : 1.0;
+      qx.fillStyle = s === 1 ? 'rgba(56, 189, 248, 0.22)' : 'rgba(56, 189, 248, 0.03)';
+      qx.fillRect(c0 * sw, r0 * sh, s * sw, s * sh);
+      qx.strokeRect(c0 * sw, r0 * sh, s * sw, s * sh);
+    }
+    const qTex = new THREE.CanvasTexture(qc);
+    const qPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(DW, DD),
+      new THREE.MeshBasicMaterial({ map: qTex, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false })
+    );
+    qPlane.rotation.x = -Math.PI / 2;
+    qPlane.position.y = yT;
+    qPlane.userData.isQuad = true;
+    tg.add(qPlane);
+
+    // Subtle glass frame
+    const fr = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(DW, 0.004, DD)),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+    );
+    fr.position.y = yT;
+    tg.add(fr);
+
+    // Ground truth box on floor
+    const [gx1, gy1, gx2, gy2] = turn.gt_bbox;
+    const gBox = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry((gx2 - gx1) * DW, 0.02, (gy2 - gy1) * DD)),
+      new THREE.LineBasicMaterial({ color: 0x6ee7b7 })
+    );
+    gBox.position.set(((gx1 + gx2) * 0.5 - 0.5) * DW, 0.025, ((gy1 + gy2) * 0.5 - 0.5) * DD);
+    tg.add(gBox);
+
+    // Ours Click Laser Beam (Green)
+    const ox = (turn.ours_click[0] - 0.5) * DW;
+    const oz = (turn.ours_click[1] - 0.5) * DD;
+    const oursBeam = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(ox, 0.03, oz),
+        new THREE.Vector3(ox, yT, oz),
+      ]),
+      new THREE.LineBasicMaterial({ color: 0x6ee7b7 })
+    );
+    oursBeam.userData.kind = 'ours';
+    tg.add(oursBeam);
+
+    const oursDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0x6ee7b7 })
+    );
+    oursDot.position.set(ox, 0.06, oz);
+    oursDot.userData.kind = 'ours';
+    tg.add(oursDot);
+
+    // FastV Click Laser Beam (Crimson on miss)
+    const fx = (turn.fastv_click[0] - 0.5) * DW;
+    const fz = (turn.fastv_click[1] - 0.5) * DD;
+    const fvBeam = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(fx, 0.46, fz),
+        new THREE.Vector3(fx, yT, fz),
+      ]),
+      new THREE.LineBasicMaterial({ color: turn.fastv_hit ? 0x6ee7b7 : 0xfb7185 })
+    );
+    fvBeam.userData.kind = 'fastv';
+    fvBeam.visible = false;
+    tg.add(fvBeam);
+
+    const fvDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 16, 16),
+      new THREE.MeshBasicMaterial({ color: turn.fastv_hit ? 0x6ee7b7 : 0xfb7185 })
+    );
+    fvDot.position.set(fx, 0.50, fz);
+    fvDot.userData.kind = 'fastv';
+    fvDot.visible = false;
+    tg.add(fvDot);
+
+    const tLbl = makeTextPlane(
+      `TURN ${turn.turn}: "${turn.instruction}" · ${turn.global_vit_ms === 0 ? '0 ms Global ViT' : '21 MiB Prefix-KV'}`,
+      { color: '#bae6fd', border: 'rgba(56,189,248,0.65)', scale: 0.0044 }
+    );
+    tLbl.position.set(-DW * 0.5 - 0.1, yT + 0.16, DD * 0.5 + 0.35);
+    tg.add(tLbl);
+
+    groupDesk.add(tg);
+    deskTurnGroups.push(tg);
+  });
+}
+
+// ==================== INTERACTION & HUD ====================
+function updateLayerVisibility() {
+  for (let l = 0; l < 28; l++) {
+    const m = layerMeshes[l];
+    const f = layerFrames[l];
+    if (!m) continue;
+    if (isolateLayer === -1) {
+      m.material.opacity = m.userData.baseOpacity;
+      f.material.opacity = (l === 2 || l === 14 || l === 19 || l === 26) ? 0.65 : 0.14;
+    } else if (l === isolateLayer) {
+      m.material.opacity = 0.96;
+      f.material.opacity = 0.95;
+    } else {
+      m.material.opacity = 0.04;
+      f.material.opacity = 0.03;
+    }
+  }
+}
+
+function updateDesktopModeVisuals() {
+  if (!deskFastvSlab) return;
+  const isFv = deskMethod === 'fastv';
+  deskFastvSlab.visible = isFv;
+  for (const tg of deskTurnGroups) {
+    tg.children.forEach(ch => {
+      if (ch.userData.isQuad) ch.visible = !isFv;
+      if (ch.userData.kind === 'ours') ch.visible = !isFv;
+      if (ch.userData.kind === 'fastv') ch.visible = isFv;
+    });
+  }
+}
+
+function updateBaseCropPlate() {
+  if (!baseCropMesh || !DATA) return;
+  const s8 = DATA.scene_8k;
+  const isU = compareBaseline === 'u512';
+  baseCropMesh.material.map = isU ? texU512 : texNat3584;
+  baseCropMesh.material.needsUpdate = true;
+  const parent = baseCropLabel.parent;
+  const pos = baseCropLabel.position.clone();
+  parent.remove(baseCropLabel);
+  baseCropLabel = makeTextPlane(
+    isU
+      ? `✗ UNIFORM-512 (${s8.u512_ms} ms) → "TOPTRACER"`
+      : `✗ CAPPED-3584 (${s8.nat3584_ms} ms) → "TITLEIST"`,
+    { color: '#fda4af', border: 'rgba(251,113,133,0.8)', scale: 0.0046 }
+  );
+  baseCropLabel.position.copy(pos);
+  parent.add(baseCropLabel);
+}
+
+function syncUI() {
+  if (!DATA) return;
+  const subBar = document.getElementById('sub-bar');
+  const hScene = document.getElementById('hud-scene');
+  const hQ = document.getElementById('hud-q');
+  const hMet = document.getElementById('hud-metrics');
+  const hInfo = document.getElementById('hud-layer-info');
+
+  document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('on', b.dataset.cam === activeCam));
+
+  if (activeScene === '8k') {
+    const s8 = DATA.scene_8k;
+    hScene.textContent = `HR-Bench 8K · ${s8.orig_size[0]}×${s8.orig_size[1]}`;
+    hQ.textContent = `"${s8.question}"`;
+    hMet.innerHTML = `
+      <div class="hud-row"><span class="ok">Prefix-KV (512t)</span><span class="ok">✓ ${s8.pred_ours_text} · ${s8.ours_ms} ms</span></div>
+      <div class="hud-row"><span>Uniform-512 (512t)</span><span class="bad">✗ TOPTRACER · ${s8.u512_ms} ms</span></div>
+      <div class="hud-row"><span>Capped High-Res (3.6Kt)</span><span class="bad">✗ TITLEIST · ${s8.nat3584_ms} ms</span></div>
+    `;
+    const dispL = isolateLayer === -1 ? 26 : isolateLayer;
+    const rec = DATA.phase_curve_512[dispL];
+    const snr = s8.layers_28_snr[dispL];
+    hInfo.innerHTML = isolateLayer === -1
+      ? `Showing <span class="cyan">all 28 stacked layers</span> · Peak recall at <span class="ok">L26 (63.5%)</span> · FastV prunes at <span class="bad">L02 (8.7% @ 256t)</span>`
+      : `Isolated <span class="cyan">Layer L${String(dispL).padStart(2,'0')}</span> · GT BBox Recall@1: <span class="${dispL >= 14 ? 'ok' : 'bad'}">${rec.toFixed(1)}%</span> · Spatial SNR: ${snr.toFixed(2)}`;
+
+    subBar.innerHTML = `
+      <button class="btn ${isolateLayer === -1 ? 'on' : ''}" id="btn-all-l">All 28 Layers</button>
+      <div class="slider-wrap">
+        <span>Isolate Layer:</span>
+        <input id="sl-layer" type="range" min="0" max="27" value="${isolateLayer === -1 ? 26 : isolateLayer}">
+        <span style="min-width:34px;color:#e2e8f0;font-weight:700;" id="sl-val">${isolateLayer === -1 ? 'ALL' : 'L' + String(isolateLayer).padStart(2,'0')}</span>
+      </div>
+      <button class="btn ${compareBaseline === 'u512' ? 'on' : ''}" id="btn-cmp-u">Ghost Plate: Uniform-512</button>
+      <button class="btn ${compareBaseline === 'nat3584' ? 'on' : ''}" id="btn-cmp-n">Ghost Plate: Capped-3584</button>
+    `;
+    document.getElementById('btn-all-l').onclick = () => { isolateLayer = -1; updateLayerVisibility(); syncUI(); };
+    document.getElementById('sl-layer').oninput = (e) => {
+      isolateLayer = Number(e.target.value);
+      updateLayerVisibility();
+      syncUI();
+    };
+    document.getElementById('btn-cmp-u').onclick = () => { compareBaseline = 'u512'; updateBaseCropPlate(); syncUI(); };
+    document.getElementById('btn-cmp-n').onclick = () => { compareBaseline = 'nat3584'; updateBaseCropPlate(); syncUI(); };
+
+  } else {
+    hScene.textContent = '3-Turn Stateful OS GUI Session';
+    hQ.textContent = 'Same 21 MiB Prefix-KV across 3 sequential click targets (0 ms Global ViT on Turns 2 & 3).';
+    hMet.innerHTML = `
+      <div class="hud-row"><span class="ok">Prefix-KV Ours</span><span class="ok">3/3 HITS · 94 / 91 ms T2/T3</span></div>
+      <div class="hud-row"><span class="bad">FastV @ Layer 2</span><span class="bad">1/3 (T2 & T3 in pruned void)</span></div>
+      <div class="hud-row"><span>Persistent Visual KV</span><span class="cyan">21.0 MiB (7.0× smaller)</span></div>
+    `;
+    hInfo.innerHTML = deskMethod === 'ours'
+      ? `Each floating slice shows the real <span class="cyan">2D Quadtree mesh</span> re-foveating onto a new icon with <span class="ok">0 ms global ViT</span>.`
+      : `The black slab at <span class="bad">y = 0.45</span> is FastV’s Turn-1 Layer-2 mask — <span class="bad">85% of the screen is permanently gone</span> on Turns 2 & 3.`;
+
+    subBar.innerHTML = `
+      <button class="btn ${deskMethod === 'ours' ? 'on' : ''}" id="btn-dk-ours">Ours: 3-Turn Prefix-KV Quadtree (3/3)</button>
+      <button class="btn danger ${deskMethod === 'fastv' ? 'on' : ''}" id="btn-dk-fv">FastV: Turn-1 Layer-2 Black-Hole Mask (1/3)</button>
+    `;
+    document.getElementById('btn-dk-ours').onclick = () => { deskMethod = 'ours'; updateDesktopModeVisuals(); syncUI(); };
+    document.getElementById('btn-dk-fv').onclick = () => { deskMethod = 'fastv'; updateDesktopModeVisuals(); syncUI(); };
+  }
+}
+
+function setPreset(name) {
+  activeCam = name;
+  if (name === 'desktop') {
+    activeScene = 'desktop';
+    group8k.visible = false;
+    groupDesk.visible = true;
+    updateDesktopModeVisuals();
+    flyTo([-9.8, 7.2, 11.4], [0.0, 2.0, 0.2]);
+  } else {
+    activeScene = '8k';
+    group8k.visible = true;
+    groupDesk.visible = false;
+    if (name === 'overview') {
+      isolateLayer = -1;
+      flyTo([-10.2, 7.6, 12.6], [1.2, 2.7, 0.0]);
+    } else if (name === 'fastv') {
+      isolateLayer = 2;
+      flyTo([-6.4, 3.8, 7.2], [-0.4, yOfLayer(2), 0.2]);
+    } else if (name === 'l14') {
+      isolateLayer = 14;
+      flyTo([-7.5, 5.1, 7.6], [-0.6, yOfLayer(14), 0.2]);
+    } else if (name === 'crop') {
+      isolateLayer = -1;
+      flyTo([4.4, 3.6, 9.8], [6.6, 2.8, 0.4]);
+    }
+    updateLayerVisibility();
+  }
+  syncUI();
+}
+
+function fireForwardPass() {
+  if (activeScene !== '8k') setPreset('overview');
+  isolateLayer = -1;
+  pulseActive = true;
+  pulseT = 0.0;
+  pulseStartMs = performance.now();
+  flyTo([-10.2, 7.6, 12.6], [1.2, 2.7, 0.0]);
+  syncUI();
+}
+
+document.querySelectorAll('[data-cam]').forEach(b => {
+  b.addEventListener('click', () => setPreset(b.dataset.cam));
+});
+document.getElementById('btn-fire').addEventListener('click', fireForwardPass);
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); fireForwardPass(); }
+  else if (e.key === '1') setPreset('overview');
+  else if (e.key === '2') setPreset('fastv');
+  else if (e.key === '3') setPreset('l14');
+  else if (e.key === '4') setPreset('crop');
+  else if (e.key === '5') setPreset('desktop');
+  else if (e.key === 'ArrowUp' && activeScene === '8k') {
+    isolateLayer = isolateLayer === -1 ? 14 : Math.min(27, isolateLayer + 1);
+    updateLayerVisibility(); syncUI();
+  } else if (e.key === 'ArrowDown' && activeScene === '8k') {
+    isolateLayer = isolateLayer === -1 ? 13 : Math.max(0, isolateLayer - 1);
+    updateLayerVisibility(); syncUI();
+  }
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ==================== RENDER LOOP ====================
+function animate(now) {
+  requestAnimationFrame(animate);
+
+  // Smooth camera flight
+  if (camGoalPos && camGoalTarget) {
+    camera.position.lerp(camGoalPos, 0.075);
+    controls.target.lerp(camGoalTarget, 0.075);
+    if (camera.position.distanceTo(camGoalPos) < 0.04) {
+      camGoalPos = null; camGoalTarget = null;
+    }
+  }
+  controls.update();
+
+  // Animated forward-pass sweep from L00 -> L14 ignition -> L26 beam -> 8K crop lift!
+  if (pulseActive && activeScene === '8k') {
+    pulseT = Math.min(1.0, (now - pulseStartMs) / PULSE_MS);
+    const waveLayer = Math.min(27.5, (pulseT / 0.72) * 28.0);
+    if (scanPlane) {
+      const activeWave = pulseT < 0.74;
+      scanPlane.visible = activeWave;
+      scanPlane.position.y = yOfLayer(Math.min(27, waveLayer));
+      scanPlane.material.color.setHex(waveLayer < 14 ? 0xfb7185 : 0x38bdf8);
+      scanPlane.material.opacity = activeWave ? 0.22 : 0.0;
+    }
+    for (let l = 0; l < 28; l++) {
+      const m = layerMeshes[l];
+      const dist = Math.abs(l - waveLayer);
+      if (l > waveLayer) {
+        m.material.opacity = 0.05;
+      } else if (dist < 1.6) {
+        m.material.opacity = 0.96;
+      } else {
+        m.material.opacity = m.userData.baseOpacity;
+      }
+    }
+    // Beam ignites cleanly when wave passes Layer 14
+    const beamU = Math.max(0, Math.min(1, (waveLayer - 14.0) / 12.0));
+    if (beamGroup) {
+      beamGroup.visible = beamU > 0.02;
+      beamGroup.scale.y = Math.max(0.01, beamU);
+    }
+    // Levitating 8K crystal crop lifts up smoothly once L26 finishes
+    const cropU = Math.max(0, Math.min(1, (pulseT - 0.68) / 0.30));
+    const easeCrop = cropU * cropU * (3 - 2 * cropU);
+    if (levCropGroup) {
+      levCropGroup.visible = easeCrop > 0.01;
+      levCropGroup.position.y = -1.6 * (1 - easeCrop);
+      levCropGroup.scale.setScalar(0.85 + 0.15 * easeCrop);
+    }
+    if (pulseT >= 1.0) {
+      pulseActive = false;
+      if (scanPlane) scanPlane.visible = false;
+      if (beamGroup) { beamGroup.visible = true; beamGroup.scale.y = 1; }
+      if (levCropGroup) { levCropGroup.visible = true; levCropGroup.position.y = 0; levCropGroup.scale.setScalar(1); }
+      updateLayerVisibility();
+    }
+  } else if (levCropGroup && activeScene === '8k') {
+    // Subtle alive hover on the floating 8K crystal plates
+    levCropGroup.position.y = Math.sin(now * 0.0014) * 0.06;
+  }
+
+  renderer.render(scene, camera);
+}
+
+// ==================== BOOT ====================
+async function init() {
+  DATA = await fetch('data.json').then(r => r.json());
+  const [tOver, tNative, tU512, tNat3584, tDesk] = await Promise.all([
+    loadTex('assets/s8k_overview.webp'),
+    loadTex('assets/s8k_native_roi.webp'),
+    loadTex('assets/s8k_u512_roi.webp'),
+    loadTex('assets/s8k_nat3584_roi.webp'),
+    loadTex('assets/desktop_full.webp'),
+  ]);
+
+  build8kApparatus(DATA, tOver, tNative, tU512, tNat3584);
+  buildDesktop3TurnApparatus(DATA, tDesk);
+
+  const ld = document.getElementById('load');
+  ld.style.opacity = '0';
+  setTimeout(() => ld.remove(), 400);
+
+  syncUI();
+  requestAnimationFrame(animate);
+}
+init().catch(err => {
+  document.getElementById('load').textContent = 'WebGL / load error: ' + err.message;
+});
 </script>
 </body>
 </html>
