@@ -275,20 +275,22 @@ controls.addEventListener('start', () => { camGoalPos = null; camGoalTgt = null;
 // Crisp typography label on transparent paper-matched canvas (no dark neon boxes!)
 function makeInkLabel(text, opts = {}) {
   const {
-    font = '500 28px ui-monospace, Menlo, Consolas, monospace',
+    font = '500 26px ui-monospace, Menlo, Consolas, monospace',
     color = '#2a2220',
-    scale = 0.0052,
+    scale = 0.0046,
   } = opts;
   const c = document.createElement('canvas');
   const cx = c.getContext('2d');
   cx.font = font;
   const tw = Math.ceil(cx.measureText(text).width);
-  c.width = tw + 16;
+  c.width = tw + 20;
   c.height = 42;
+  cx.fillStyle = 'rgba(244, 238, 226, 0.86)';
+  cx.fillRect(0, 4, c.width, 34);
   cx.font = font;
   cx.fillStyle = color;
   cx.textBaseline = 'middle';
-  cx.fillText(text, 8, 22);
+  cx.fillText(text, 10, 22);
   const tex = new THREE.CanvasTexture(c);
   tex.minFilter = THREE.LinearFilter;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
@@ -423,12 +425,12 @@ function build8kSculpture(data, tOver) {
         const x = ((c + 0.5) / W_t - 0.5) * FW;
         const z = ((r + 0.5) / H_t - 0.5) * FD;
 
-        // Sharp nonlinear threshold so background tokens stay whisper-flat and true peaks stand tall!
-        const active = Math.max(0, (val - 0.36) / 0.64);
-        const h = active > 0.01 ? (0.008 + Math.pow(active, 1.75) * (l < 14 ? 0.14 : 0.25)) : 0.0025;
+        // Only extrude tokens cleanly above noise floor so empty sky stays pure archival space (zero moiré)
+        const active = Math.max(0, (val - 0.42) / 0.58);
+        const h = active > 0.04 ? (0.012 + Math.pow(active, 1.65) * (l < 14 ? 0.14 : 0.24)) : 0.0001;
 
         const col = new THREE.Color();
-        if (active <= 0.02) {
+        if (active <= 0.04) {
           col.copy(cStone);
         } else if (l < 14) {
           col.copy(cSlate).lerp(cOchre, Math.pow(active, 0.8));
@@ -438,7 +440,7 @@ function build8kSculpture(data, tOver) {
 
         tokenMeta.push({ l, x, z, h, active, col });
         dummy.position.set(x, yOf(l), z);
-        const sXZ = active > 0.02 ? (0.55 + 0.45 * active) : 0.26;
+        const sXZ = active > 0.04 ? (0.50 + 0.48 * active) : 0.0001;
         dummy.scale.set(sXZ, h, sXZ);
         dummy.updateMatrix();
         tokenInst.setMatrixAt(idx, dummy.matrix);
@@ -472,21 +474,21 @@ function build8kSculpture(data, tOver) {
     group8k.add(bar);
   }
 
-  // Quiet archival ink ticks (no dark boxes!)
-  const lblSpine = makeInkLabel('GT BBox Recall@1', { color: '#6a5f57', scale: 0.0044 });
-  lblSpine.position.set(spX - 0.72, yOf(27) + 0.28, spZ);
+  // Quiet archival ink ticks offset cleanly left of recall bars
+  const lblSpine = makeInkLabel('GT BBox Recall@1', { color: '#6a5f57', scale: 0.0042 });
+  lblSpine.position.set(spX - 0.88, yOf(27) + 0.34, spZ);
   group8k.add(lblSpine);
 
-  const lblL02 = makeInkLabel('l = 02  FastV (8.7%)', { color: '#7d5b1e', scale: 0.0044 });
-  lblL02.position.set(spX - 1.35, yOf(2), spZ);
+  const lblL02 = makeInkLabel('l = 02  FastV (8.7%)', { color: '#7d5b1e', scale: 0.0042 });
+  lblL02.position.set(spX - 1.95, yOf(2), spZ);
   group8k.add(lblL02);
 
-  const lblL14 = makeInkLabel('l = 14  onset (43.5%)', { color: '#b83724', scale: 0.0048 });
-  lblL14.position.set(spX - 1.48, y14 + 0.04, spZ);
+  const lblL14 = makeInkLabel('l = 14  onset (43.5%)', { color: '#b83724', scale: 0.0044 });
+  lblL14.position.set(spX - 2.35, y14 + 0.04, spZ);
   group8k.add(lblL14);
 
-  const lblL26 = makeInkLabel('l = 26  peak (63.5%)', { color: '#2a2220', scale: 0.0046 });
-  lblL26.position.set(spX - 1.48, yOf(26), spZ);
+  const lblL26 = makeInkLabel('l = 26  peak (63.5%)', { color: '#2a2220', scale: 0.0044 });
+  lblL26.position.set(spX - 2.55, yOf(26), spZ);
   group8k.add(lblL26);
 
   // 5. Four Razor-Thin Vermilion Plumb Lines from l=26 down to Exact 8K Crop Box
@@ -680,7 +682,7 @@ function updateTokenIsolation(waveLayer = null) {
     }
 
     dummy.position.set(m.x, yOf(m.l), m.z);
-    const sXZ = m.active > 0.02 ? (0.55 + 0.45 * m.active) : 0.24;
+    const sXZ = m.active > 0.04 ? (0.50 + 0.48 * m.active) : 0.0001;
     dummy.scale.set(visScale < 0.01 ? 0.0001 : sXZ, Math.max(0.0001, m.h * visScale), visScale < 0.01 ? 0.0001 : sXZ);
     dummy.updateMatrix();
     tokenInst.setMatrixAt(i, dummy.matrix);
