@@ -238,14 +238,14 @@ renderer.setClearColor(0xf4eee2, 1);
 const scene = new THREE.Scene();
 
 const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 140);
-camera.position.set(-10.8, 7.8, 12.2);
+camera.position.set(-12.4, 8.2, 13.8);
 
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.minDistance = 4.0;
 controls.maxDistance = 34;
-controls.target.set(-0.3, 2.75, 0.0);
+controls.target.set(-1.05, 2.75, 0.25);
 
 function onResize() {
   const w = stageWrap.clientWidth, h = stageWrap.clientHeight;
@@ -821,7 +821,7 @@ function setView(v) {
     groupDesk.visible = false;
     if (v === 'stack') {
       isolateLayer = -1;
-      flyTo([-10.8, 7.8, 12.2], [-0.3, 2.75, 0.0]);
+      flyTo([-12.4, 8.2, 13.8], [-1.05, 2.75, 0.25]);
     } else if (v === 'l02') {
       isolateLayer = 2;
       flyTo([-6.2, 3.6, 7.4], [-0.3, yOf(2), 0.1]);
@@ -840,7 +840,7 @@ function startSweep() {
   isolateLayer = -1;
   sweeping = true;
   sweepStart = performance.now();
-  flyTo([-10.8, 7.8, 12.2], [-0.3, 2.75, 0.0]);
+  flyTo([-12.4, 8.2, 13.8], [-1.05, 2.75, 0.25]);
   renderRail();
 }
 
