@@ -46,19 +46,19 @@
 
   #hdr {
     position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
-    z-index: 8; text-align: center; pointer-events: none; width: min(620px, calc(100vw - 260px));
+    z-index: 8; text-align: center; pointer-events: none; width: min(780px, calc(100vw - 300px));
   }
   #hdr h1 {
     margin: 0; font-size: clamp(14px, 1.9vw, 20px); font-weight: 600;
     letter-spacing: -0.01em; color: #f1f5f9;
   }
   #hdr p {
-    margin: 3px 0 0; font-family: var(--mono); font-size: 11px; color: var(--muted);
+    margin: 3px 0 0; font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap;
   }
 
   /* Compact monospace telemetry HUD (top-right, below links) */
   #hud {
-    position: fixed; top: 54px; right: 16px; z-index: 9; width: 292px;
+    position: fixed; top: 54px; right: 16px; z-index: 9; width: 326px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
     padding: 10px 12px; font-family: var(--mono); font-size: 11px; line-height: 1.5;
     backdrop-filter: blur(12px); pointer-events: auto;
@@ -66,7 +66,7 @@
   .hud-k { color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-size: 9.8px; }
   .hud-v { color: #f8fafc; font-weight: 600; }
   .hud-div { height: 1px; background: var(--line); margin: 7px 0; }
-  .hud-row { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+  .hud-row { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .ok { color: var(--ok); }
   .bad { color: var(--bad); }
   .cyan { color: var(--cyan); }
@@ -364,8 +364,8 @@ function build8kApparatus(data, tOver, tNative, tU512, tNat3584) {
       const e = Math.pow(Math.max(0, val), 1.65);
       pos.setY(i, e * heightScale);
       const col = layerColor(val, l);
-      // Attenuate low-attention background to near-zero so additive stack stays crisp like an MRI
-      const br = Math.pow(Math.max(0, val - 0.16) / 0.84, 1.35);
+      // Attenuate low-attention background so additive 28-layer stack stays crisp with zero blowout
+      const br = Math.pow(Math.max(0, val - 0.25) / 0.75, 1.55);
       cols[i * 3] = col.r * br;
       cols[i * 3 + 1] = col.g * br;
       cols[i * 3 + 2] = col.b * br;
@@ -375,7 +375,7 @@ function build8kApparatus(data, tOver, tNative, tU512, tNat3584) {
     const mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: l === 2 || l === 14 || l === 19 || l === 26 ? 0.82 : 0.44,
+      opacity: l === 2 || l === 14 || l === 19 || l === 26 ? 0.58 : 0.23,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -534,9 +534,9 @@ function build8kApparatus(data, tOver, tNative, tU512, tNat3584) {
     new THREE.LineBasicMaterial({ color: 0x6ee7b7 })
   ));
   const nativeLbl = makeTextPlane(`✓ PREFIX-KV 1:1 8K (${s8.ours_ms} ms) → "${s8.pred_ours_text}"`, {
-    color: '#6ee7b7', border: 'rgba(110,231,183,0.85)', scale: 0.0046,
+    color: '#6ee7b7', border: 'rgba(110,231,183,0.85)', scale: 0.0062,
   });
-  nativeLbl.position.set(0, plateH * 0.5 + 0.28, 0.05);
+  nativeLbl.position.set(0, plateH * 0.5 + 0.34, 0.05);
   nativeCard.add(nativeLbl);
   levCropGroup.add(nativeCard);
 
@@ -554,9 +554,9 @@ function build8kApparatus(data, tOver, tNative, tU512, tNat3584) {
     new THREE.LineBasicMaterial({ color: 0xfb7185 })
   ));
   baseCropLabel = makeTextPlane(`✗ UNIFORM-512 (${s8.u512_ms} ms) → "TOPTRACER"`, {
-    color: '#fda4af', border: 'rgba(251,113,133,0.8)', scale: 0.0046,
+    color: '#fda4af', border: 'rgba(251,113,133,0.8)', scale: 0.0062,
   });
-  baseCropLabel.position.set(0, -plateH * 0.5 - 0.26, 0.05);
+  baseCropLabel.position.set(0, -plateH * 0.5 - 0.34, 0.05);
   baseCard.add(baseCropLabel);
   levCropGroup.add(baseCard);
 
@@ -778,7 +778,7 @@ function updateBaseCropPlate() {
     isU
       ? `✗ UNIFORM-512 (${s8.u512_ms} ms) → "TOPTRACER"`
       : `✗ CAPPED-3584 (${s8.nat3584_ms} ms) → "TITLEIST"`,
-    { color: '#fda4af', border: 'rgba(251,113,133,0.8)', scale: 0.0046 }
+    { color: '#fda4af', border: 'rgba(251,113,133,0.8)', scale: 0.0062 }
   );
   baseCropLabel.position.copy(pos);
   parent.add(baseCropLabel);
