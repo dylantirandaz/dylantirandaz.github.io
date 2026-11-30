@@ -71,7 +71,7 @@
   }
   .probe-head .tag {
     font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
-    color: var(--cyan); background: rgba(56, 189, 248, 0.12);
+    color: var(--cyan); background: rgba(56, 189, 248, 0.12); white-space: nowrap; flex-shrink: 0;
     border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 999px; padding: 2px 8px;
   }
   .probe-toggle {
@@ -706,7 +706,7 @@
     layerIdx = 0;
     syncLayerUI();
     playTimer = setInterval(() => {
-      if (layerIdx >= 27) {
+      if (layerIdx >= 26) {
         stopPlay();
         syncLayerUI();
         return;
@@ -746,7 +746,7 @@
     if (mode === 's8k') {
       const s = DATA.scene_8k;
       subtitle.textContent = 'Scrub all 28 real H100 decoder layers of Qwen2.5-VL-7B · Watch spatial grounding ignite at Layer 14';
-      pTitle.textContent = `8K Scene · ${s.orig_size[0]}×${s.orig_size[1]} (38.3 MP)`;
+      pTitle.textContent = `8K Scene · ${s.orig_size[0]}×${s.orig_size[1]}`;
       pTag.textContent = '28 Real Layers';
       pQ.textContent = `Q: "${s.question}"`;
       pRows.innerHTML = `
