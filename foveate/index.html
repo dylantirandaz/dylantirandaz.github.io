@@ -4,71 +4,62 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>self-foveating vlms — dylan tirandaz</title>
-  <meta name="description" content="Post-phase-transition attention-guided zoom with persistent Prefix-KV caching in frozen Qwen2.5-VL-7B.">
+  <meta name="description" content="Frozen Qwen2.5-VL-7B learns where to look at Layer 14. Cache a tiny overview once and zoom to 1:1 on demand.">
   <link rel="stylesheet" href="/style.css">
   <script src="/toggle.js"></script>
   <style>
-    .foveate-page {
-      max-width: 72rem;
+    .wrap {
+      max-width: 66rem;
       margin: 0 auto;
-      padding: 2.1rem 2rem 4.5rem;
+      padding: 1.35rem 2rem 2.2rem;
     }
 
-    .crumb {
+    .top {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      gap: 1rem;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
       color: var(--ink-soft);
-      margin-bottom: 1.25rem;
+      margin-bottom: 0.75rem;
     }
-    .crumb nav { display: flex; gap: 1.25rem; }
+    .top nav { display: flex; gap: 1.2rem; }
 
-    .lead h1 {
-      font-size: clamp(2rem, 3.2vw, 2.65rem);
+    h1 {
+      font-size: clamp(1.8rem, 2.8vw, 2.25rem);
       font-weight: 400;
       line-height: 1.1;
-      margin-bottom: 0.7rem;
     }
-    .lead p {
-      max-width: 48rem;
+    .sub {
+      margin-top: 0.35rem;
+      max-width: 44rem;
       color: var(--ink-soft);
-      font-size: 1.04rem;
-      line-height: 1.55;
-    }
-    .lead code, .mono {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.84em;
-      font-variant-numeric: tabular-nums;
+      font-size: 0.98rem;
     }
 
-    /* Hairline control strip — plain typographic links, zero pill chrome */
-    .controls {
-      margin-top: 1.35rem;
-      padding: 0.85rem 0;
+    .bar {
+      margin-top: 1rem;
+      padding: 0.55rem 0;
       border-top: 1px solid var(--rule);
       border-bottom: 1px solid var(--rule);
       display: flex;
       flex-wrap: wrap;
-      align-items: baseline;
       justify-content: space-between;
-      gap: 0.9rem 1.8rem;
+      align-items: baseline;
+      gap: 0.65rem 1.8rem;
       font-size: 0.94rem;
     }
-    .ctrl-group {
+    .grp {
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;
-      gap: 0.35rem 0.95rem;
+      gap: 0.4rem 0.9rem;
     }
-    .ctrl-label {
+    .lbl {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.76rem;
+      font-size: 0.74rem;
       color: var(--ink-faint);
-      letter-spacing: 0.02em;
     }
-    .txt-btn {
+    .btn {
       background: none;
       border: 0;
       padding: 0;
@@ -80,553 +71,262 @@
       text-underline-offset: 4px;
       transition: color 0.15s, text-decoration-color 0.15s;
     }
-    .txt-btn:hover { color: var(--ink); text-decoration-color: var(--rule); }
-    .txt-btn.active {
-      color: var(--ink);
-      text-decoration-color: var(--gold);
-      text-decoration-thickness: 1.5px;
-    }
-    .txt-btn.mono-btn {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.8rem;
-    }
-    .txt-btn.layer-bad.active { color: #b23a2c; text-decoration-color: #b23a2c; }
-    .txt-btn.layer-mid.active { color: #9a6510; text-decoration-color: #9a6510; }
-    .txt-btn.layer-good.active { color: #117a65; text-decoration-color: #117a65; }
-    [data-theme="dark"] .txt-btn.layer-bad.active { color: #e27a6e; text-decoration-color: #e27a6e; }
-    [data-theme="dark"] .txt-btn.layer-mid.active { color: #e0ad58; text-decoration-color: #e0ad58; }
-    [data-theme="dark"] .txt-btn.layer-good.active { color: #67c4ae; text-decoration-color: #67c4ae; }
+    .btn:hover { color: var(--ink); text-decoration-color: var(--rule); }
+    .btn.on { color: var(--ink); text-decoration-color: var(--gold); text-decoration-thickness: 1.5px; }
+    .btn.l-bad.on { color: #b23a2c; text-decoration-color: #b23a2c; }
+    .btn.l-mid.on { color: #9a6510; text-decoration-color: #9a6510; }
+    .btn.l-ok.on  { color: #117a65; text-decoration-color: #117a65; }
+    [data-theme="dark"] .btn.l-bad.on { color: #e27a6e; text-decoration-color: #e27a6e; }
+    [data-theme="dark"] .btn.l-mid.on { color: #e0ad58; text-decoration-color: #e0ad58; }
+    [data-theme="dark"] .btn.l-ok.on  { color: #67c4ae; text-decoration-color: #67c4ae; }
 
-    .run-link {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.8rem;
-      color: var(--ink);
-      background: none;
-      border: 1px solid var(--rule);
-      padding: 0.28rem 0.7rem;
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-    }
-    .run-link:hover { border-color: var(--gold); background: var(--card); }
-
-    /* Prompt bar */
-    .prompt-row {
-      margin-top: 1.15rem;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 0.5rem 1.5rem;
-    }
-    .prompt-q {
-      font-size: 1.06rem;
-      color: var(--ink);
-      font-style: italic;
-    }
-    .prompt-meta {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.76rem;
-      color: var(--ink-faint);
-      font-variant-numeric: tabular-nums;
-    }
-
-    /* Main 2-column stage */
-    .stage {
+    .question {
       margin-top: 1rem;
+      font-size: 1.06rem;
+      font-style: italic;
+      color: var(--ink);
+    }
+
+    .stage {
+      margin-top: 0.8rem;
       display: grid;
-      grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
-      gap: 1.75rem;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      gap: 1.5rem;
       align-items: start;
     }
 
-    .viewer-wrap {
-      position: relative;
-      background: #ffffff;
+    .frame {
       border: 1px solid var(--rule);
+      background: #fff;
       line-height: 0;
     }
-    .viewer-wrap.dark-img { background: #141414; }
-    #scene-canvas {
+    .frame.dark-bg { background: #141414; }
+    .frame canvas, .frame img {
       width: 100%;
       height: auto;
       display: block;
     }
-    .viewer-foot {
-      margin-top: 0.55rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 1rem;
-      font-size: 0.82rem;
-      color: var(--ink-soft);
-    }
 
-    /* Side-by-side 1:1 crop inspection below full image */
-    .crops-grid {
-      margin-top: 1.15rem;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 1rem;
-    }
-    .crop-col {
-      border-top: 1px solid var(--rule);
-      padding-top: 0.55rem;
+    .side {
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
     }
     .crop-head {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      gap: 0.5rem;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       color: var(--ink-soft);
-      margin-bottom: 0.45rem;
+      margin-bottom: 0.35rem;
     }
-    .crop-frame {
+    .crop-box {
       border: 1px solid var(--rule);
       background: #fff;
       aspect-ratio: 16 / 10;
       overflow: hidden;
     }
-    .crop-frame img {
+    .crop-box img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
     }
-    .crop-ans {
-      margin-top: 0.45rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.78rem;
-      line-height: 1.45;
-      color: var(--ink);
-    }
-    .tag-bad { color: #b23a2c; }
-    .tag-ok { color: #117a65; }
-    [data-theme="dark"] .tag-bad { color: #e27a6e; }
-    [data-theme="dark"] .tag-ok { color: #67c4ae; }
 
-    /* Right column: bare-metal H100 terminal log + 1x latency race */
-    .term-col {
+    .rows {
+      border-top: 1px solid var(--rule);
+      padding-top: 0.65rem;
       display: flex;
       flex-direction: column;
-      gap: 1.1rem;
+      gap: 0.45rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
     }
-    .race-box {
+    .row {
+      display: grid;
+      grid-template-columns: 6.2rem minmax(0, 1fr) auto;
+      gap: 0.55rem;
+      align-items: baseline;
+    }
+    .row .k { color: var(--ink-faint); }
+    .row .v { color: var(--ink); }
+    .row .t { color: var(--ink-faint); white-space: nowrap; }
+    .ok  { color: #117a65 !important; font-weight: 600; }
+    .bad { color: #b23a2c !important; }
+    [data-theme="dark"] .ok  { color: #67c4ae !important; }
+    [data-theme="dark"] .bad { color: #e27a6e !important; }
+
+    .note {
+      font-size: 0.92rem;
+      color: var(--ink-soft);
+      line-height: 1.45;
+    }
+
+    /* Quiet 28-layer Recall@1 curve directly below */
+    .curve-wrap {
+      margin-top: 1.05rem;
+      padding-top: 0.75rem;
       border-top: 1px solid var(--rule);
-      border-bottom: 1px solid var(--rule);
-      padding: 0.8rem 0;
     }
-    .race-title {
+    .curve-head {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
+      gap: 1rem;
+      margin-bottom: 0.4rem;
+    }
+    .curve-head span {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.76rem;
-      color: var(--ink-soft);
-      margin-bottom: 0.7rem;
+      font-size: 0.74rem;
+      color: var(--ink-faint);
     }
-    .bar-row { margin-bottom: 0.65rem; }
-    .bar-row:last-child { margin-bottom: 0; }
-    .bar-head {
-      display: flex;
-      justify-content: space-between;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.75rem;
-      margin-bottom: 0.25rem;
-      color: var(--ink);
-      font-variant-numeric: tabular-nums;
-    }
-    .bar-track {
-      height: 6px;
-      background: var(--rule);
-      position: relative;
-      overflow: hidden;
-    }
-    .bar-fill {
-      height: 100%;
-      width: 0%;
-      transition: width 0.04s linear;
-    }
-    .bar-fill.hr { background: var(--ink-faint); }
-    .bar-fill.ours { background: #117a65; }
-    [data-theme="dark"] .bar-fill.ours { background: #67c4ae; }
-    .bar-sub {
-      margin-top: 0.22rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.71rem;
-      color: var(--ink-soft);
-    }
-
-    .term {
-      background: #141212;
-      color: #e6dfd5;
-      border: 1px solid var(--rule);
-      padding: 0.9rem 1rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.73rem;
-      line-height: 1.52;
-      white-space: pre-wrap;
-      word-break: break-word;
-      min-height: 19.5rem;
-      max-height: 28rem;
-      overflow-y: auto;
-      font-variant-numeric: tabular-nums;
-    }
-    .term .t-dim { color: #8c8279; }
-    .term .t-cmd { color: #e6c07b; }
-    .term .t-ok { color: #7cd4b8; }
-    .term .t-bad { color: #e27a6e; }
-
-    .layer-note {
-      font-size: 0.92rem;
-      color: var(--ink-soft);
-      line-height: 1.5;
-    }
-
-    /* Static pure-evidence figure section */
-    .section-block {
-      margin-top: 4rem;
-      padding-top: 2rem;
-      border-top: 1px solid var(--rule);
-    }
-    .section-block h2 {
-      font-size: 1.5rem;
-      font-weight: 400;
-      margin-bottom: 0.45rem;
-    }
-    .section-block .sec-sub {
-      color: var(--ink-soft);
-      max-width: 50rem;
-      margin-bottom: 1.35rem;
-      font-size: 0.98rem;
-    }
-    .fig-link {
-      display: block;
-      border: 1px solid var(--rule);
-      background: #faf9f5;
-      text-decoration: none;
-    }
-    .fig-link img {
+    #curve-svg {
       width: 100%;
       height: auto;
       display: block;
-    }
-    .fig-cap {
-      margin-top: 0.65rem;
-      font-size: 0.88rem;
-      color: var(--ink-soft);
-      max-width: 56rem;
+      overflow: visible;
     }
 
-    /* Plain typographic results table */
-    .results-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-      margin-top: 1rem;
-    }
-    .results-table th, .results-table td {
-      text-align: left;
-      padding: 0.65rem 0.75rem 0.65rem 0;
-      border-bottom: 1px solid var(--rule);
-      vertical-align: top;
-    }
-    .results-table th {
-      font-weight: 400;
-      color: var(--ink-faint);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.74rem;
-      border-top: 1px solid var(--rule);
-      border-bottom: 1px solid var(--ink-faint);
-    }
-    .results-table td.num {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.8rem;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
-    .kbd-hint {
-      margin-top: 0.55rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.72rem;
-      color: var(--ink-faint);
-    }
-
-    @media (max-width: 960px) {
-      .foveate-page { padding: 2rem 1.15rem 3.5rem; }
+    @media (max-width: 860px) {
+      .wrap { padding: 1.4rem 1.1rem 3rem; }
       .stage { grid-template-columns: 1fr; }
-      .crops-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
-  <main class="foveate-page">
-    <div class="crumb">
+  <main class="wrap">
+    <div class="top">
       <a href="../">&larr; dylantirandaz.com</a>
       <nav>
-        <a href="https://github.com/dylantirandaz/self-foveating-vlm" target="_blank" rel="noopener">github</a>
-        <a href="assets/schematic_phase_transition.png" target="_blank" rel="noopener">300-dpi figure</a>
+        <a href="https://github.com/dylantirandaz/self-foveating-vlm" target="_blank" rel="noopener">code</a>
+        <a href="assets/schematic_phase_transition.png" target="_blank" rel="noopener">figure</a>
       </nav>
     </div>
 
-    <header class="lead">
-      <h1>self-foveating vlms</h1>
-      <p>
-        Inside frozen <code>Qwen2.5-VL-7B</code>, spatial grounding undergoes a sharp phase transition at
-        <strong>Layer 14</strong> — well after <strong>Layer 2</strong>, where token-pruning methods like FastV
-        permanently drop 80% of the image. Encoding a 4K image once into a <code>~20 MiB</code> persistent Prefix-KV
-        lets the model jump its own 1:1 native crop across distant regions on subsequent turns with
-        <code>0.0 ms</code> global ViT cost and zero training.
-      </p>
-    </header>
+    <h1>self-foveating vlms</h1>
+    <p class="sub">
+      Frozen Qwen2.5-VL-7B doesn't know where to look until Layer 14 — so we cache a tiny overview once and let deep attention zoom to 1:1 on demand.
+    </p>
 
-    <section aria-label="Interactive H100 trace">
-      <div class="controls">
-        <div class="ctrl-group">
-          <span class="ctrl-label">artifact</span>
-          <button class="txt-btn active" data-domain="schematic">arduino uno rev3 (4096&times;2895)</button>
-          <button class="txt-btn" data-domain="workstation">vs code workspace (2560&times;1664)</button>
-        </div>
-        <div class="ctrl-group" id="turn-controls"></div>
-        <div class="ctrl-group" id="layer-controls"></div>
+    <div class="bar">
+      <div class="grp">
+        <span class="lbl">image</span>
+        <button class="btn on" data-dom="schematic">4k schematic</button>
+        <button class="btn" data-dom="workstation">vs code</button>
+      </div>
+      <div class="grp" id="turns"></div>
+      <div class="grp" id="layers"></div>
+    </div>
+
+    <div class="question" id="question"></div>
+
+    <div class="stage">
+      <div class="frame" id="main-frame">
+        <canvas id="canvas"></canvas>
+      </div>
+
+      <div class="side">
         <div>
-          <button class="run-link" id="btn-race" type="button">run 1&times; H100 race</button>
-        </div>
-      </div>
-
-      <div class="prompt-row">
-        <div class="prompt-q" id="prompt-q"></div>
-        <div class="prompt-meta" id="prompt-meta"></div>
-      </div>
-
-      <div class="stage">
-        <div>
-          <div class="viewer-wrap" id="viewer-wrap">
-            <canvas id="scene-canvas"></canvas>
+          <div class="crop-head">
+            <span id="crop-title">1:1 crop</span>
+            <button class="btn" id="btn-blur" type="button" style="font-size:0.74rem">compare uniform-512</button>
           </div>
-          <div class="viewer-foot">
-            <span id="viewer-caption" class="mono"></span>
-            <button class="txt-btn mono-btn active" id="btn-heat" type="button">heatmap: on</button>
-          </div>
-
-          <div class="crops-grid">
-            <div class="crop-col">
-              <div class="crop-head">
-                <span>uniform-512 (baseline sees)</span>
-                <span id="u512-ms"></span>
-              </div>
-              <div class="crop-frame"><img id="img-u512" alt="Uniform-512 downsampled crop"></div>
-              <div class="crop-ans" id="ans-u512"></div>
-            </div>
-            <div class="crop-col">
-              <div class="crop-head">
-                <span id="ours-crop-title">1:1 native crop</span>
-                <span id="ours-ms"></span>
-              </div>
-              <div class="crop-frame"><img id="img-ours" alt="Selected 1:1 native crop"></div>
-              <div class="crop-ans" id="ans-ours"></div>
-            </div>
-          </div>
+          <div class="crop-box"><img id="crop-img" alt="Selected crop"></div>
         </div>
 
-        <div class="term-col">
-          <div class="race-box">
-            <div class="race-title">
-              <span>real H100 prefill latency (this turn)</span>
-              <span id="race-speedup"></span>
-            </div>
-            <div class="bar-row">
-              <div class="bar-head">
-                <span>HighRes-3584 (re-encodes full image)</span>
-                <span id="bar-hr-ms">—</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill hr" id="bar-hr"></div></div>
-              <div class="bar-sub" id="bar-hr-sub"></div>
-            </div>
-            <div class="bar-row">
-              <div class="bar-head">
-                <span>Prefix-KV (ours, cached overview)</span>
-                <span id="bar-ours-ms">—</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill ours" id="bar-ours"></div></div>
-              <div class="bar-sub" id="bar-ours-sub"></div>
-            </div>
-          </div>
-
-          <div class="term" id="term-out" aria-live="polite"></div>
-          <p class="layer-note" id="layer-note"></p>
-          <div class="kbd-hint">keys: &larr;/&rarr; turns &middot; l cycles --attn-layer &middot; space runs 1&times; H100 race</div>
-        </div>
+        <div class="rows" id="rows"></div>
+        <p class="note" id="note"></p>
       </div>
-    </section>
+    </div>
 
-    <section class="section-block">
-      <h2>the layer-14 phase transition</h2>
-      <p class="sec-sub">
-        Every panel below is measured verbatim on an NVIDIA H100 running frozen <code>Qwen2.5-VL-7B-Instruct</code>
-        with zero fine-tuning and no external detector. Flipping one flag — <code>--attn-layers 2</code> vs.
-        <code>--attn-layers 26</code> — separates blind corner sinks from a single-peak lock on fuse <code>F1</code>.
-      </p>
-      <a class="fig-link" href="assets/schematic_phase_transition.png" target="_blank" rel="noopener">
-        <img src="assets/schematic_phase_transition.webp" alt="Layer 2 vs Layer 14 vs Layer 26 spatial localization phase transition on 4K Arduino Uno schematic with 28-layer Recall@1 curve">
-      </a>
-      <p class="fig-cap">
-        <strong>Top:</strong> Real H100 self-attention overlaid on the 4096&times;2895 Arduino Uno Rev3 schematic for
-        the fuse <code>F1</code> query (dotted navy box marks true <code>F1</code>; colored box marks the layer's selected crop).
-        <strong>Middle:</strong> Resulting 1:1 native crops and unedited model outputs.
-        <strong>Bottom:</strong> 28-layer spatial grounding Recall@1 across <code>512</code>-token and <code>256</code>-token
-        Prefix-KV budgets (<code>17.4% / 8.7%</code> at Layer 2 &rarr; <code>43.5%</code> knee at Layer 14 &rarr; <code>63.5% / 57.4%</code> at Layer 26).
-        Click figure for full 300-DPI PNG.
-      </p>
-    </section>
-
-    <section class="section-block">
-      <h2>four-domain multi-turn H100 evaluation</h2>
-      <p class="sec-sub">
-        All four frontier domains tested under the exact same 3-turn protocol on an H100 (12 multi-turn queries &times; 4 methods),
-        including failure modes. Prefix-KV excels on structured visual artifacts (code workspaces, CAD schematics) and struggles on
-        uniform-density abstract maps where attention defaults to central text hubs.
-      </p>
-      <table class="results-table">
-        <thead>
-          <tr>
-            <th>domain</th>
-            <th>uniform-512</th>
-            <th>fastv (l2 80% drop)</th>
-            <th>highres-3584 (every turn)</th>
-            <th>prefix-kv (ours, 0 ms vit t2+)</th>
-            <th>notes</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>VS Code workspace</strong><br><span class="mono" style="color:var(--ink-faint)">ScreenSpot-Pro, 2560&times;1664</span></td>
-            <td class="num">1 / 3<br><span style="color:var(--ink-faint)">155–163 ms</span></td>
-            <td class="num tag-bad">0 / 3<br>spatial amnesia</td>
-            <td class="num">3 / 3<br><span style="color:var(--ink-faint)">1,038–1,046 ms/turn</span></td>
-            <td class="num tag-ok"><strong>3 / 3</strong><br>305–309 ms (3.4&times;)</td>
-            <td>Reads exact hover path, <code>(512, 512) JPEG</code>, and <code>v1.60</code> across 3 panes from one 21.0 MiB prefix.</td>
-          </tr>
-          <tr>
-            <td><strong>Arduino Uno Rev3 schematic</strong><br><span class="mono" style="color:var(--ink-faint)">4096&times;2895 CAD</span></td>
-            <td class="num tag-bad">0 / 3<br>78L05, 2A</td>
-            <td class="num tag-bad">0 / 3<br>78L05, 2A</td>
-            <td class="num">2 / 3<br><span style="color:var(--ink-faint)">1,015–1,071 ms/turn</span></td>
-            <td class="num tag-ok"><strong>2 / 3</strong><br>206–435 ms (4.8&times;)</td>
-            <td>Exact <code>NCP1117ST50T3G</code> and <code>MF-MSMF050-2 500mA</code> across opposite corners; missed U2 onto neighbor U5A.</td>
-          </tr>
-          <tr>
-            <td><strong>Hamburg aerial port</strong><br><span class="mono" style="color:var(--ink-faint)">5500&times;3600 ortho</span></td>
-            <td class="num">1 / 3</td>
-            <td class="num">1 / 3</td>
-            <td class="num">2 / 3<br><span style="color:var(--ink-faint)">1,000–1,051 ms/turn</span></td>
-            <td class="num">1 / 3<br><span style="color:var(--ink-faint)">232–308 ms</span></td>
-            <td>Locks onto <code>EVERGREEN</code> hull (baselines say <code>Maersk</code>), but oblique counting is noisy across all models.</td>
-          </tr>
-          <tr>
-            <td><strong>London transit map</strong><br><span class="mono" style="color:var(--ink-faint)">3840&times;2028 schematic</span></td>
-            <td class="num">2 / 3</td>
-            <td class="num">1 / 3</td>
-            <td class="num">1 / 3<br><span style="color:var(--ink-faint)">1,071–1,074 ms/turn</span></td>
-            <td class="num">1 / 3<br><span style="color:var(--ink-faint)">290–342 ms</span></td>
-            <td><em>Honest limitation:</em> uniform-density abstract maps pull Beam 1 toward Central London's text hub.</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+    <div class="curve-wrap">
+      <div class="curve-head">
+        <span>spatial grounding recall@1 across layers 0–27 (qwen2.5-vl-7b, 512-tok prefix)</span>
+        <span id="curve-readout"></span>
+      </div>
+      <svg id="curve-svg" viewBox="0 0 920 128" aria-label="28-layer Recall@1 phase transition curve"></svg>
+    </div>
   </main>
 
   <script>
     const $ = (id) => document.getElementById(id);
-
     let DATA = null;
-    const IMG_CACHE = {};
-    let domain = 'schematic';
-    let turnIdx = 0;
+    const IMGS = {};
+    let dom = 'schematic';
+    let turnIdx = 1;
     let layerKey = '19_20_26';
-    let showHeat = true;
-    let raceRaf = null;
+    let showBlur = false;
 
-    function loadImage(src) {
-      if (IMG_CACHE[src]) return Promise.resolve(IMG_CACHE[src]);
+    function loadImg(src) {
+      if (IMGS[src]) return Promise.resolve(IMGS[src]);
       return new Promise((res, rej) => {
         const im = new Image();
-        im.onload = () => { IMG_CACHE[src] = im; res(im); };
-        im.onerror = () => rej(new Error('Failed to load ' + src));
+        im.onload = () => { IMGS[src] = im; res(im); };
+        im.onerror = rej;
         im.src = src;
       });
     }
 
-    // YlOrRd archival colormap matching the 300-DPI matplotlib figure
     function ylOrRd(t) {
-      const stops = [
-        [255, 255, 204],
-        [254, 217, 118],
-        [253, 141, 60],
-        [227, 26, 28],
-        [128, 0, 38],
-      ];
-      const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
-      const i = Math.min(stops.length - 2, Math.floor(x));
-      const f = x - i;
-      const a = stops[i], b = stops[i + 1];
-      return [
-        Math.round(a[0] + (b[0] - a[0]) * f),
-        Math.round(a[1] + (b[1] - a[1]) * f),
-        Math.round(a[2] + (b[2] - a[2]) * f),
-      ];
+      const s = [[255,255,204],[254,217,118],[253,141,60],[227,26,28],[128,0,38]];
+      const x = Math.max(0, Math.min(1, t)) * 4;
+      const i = Math.min(3, Math.floor(x)), f = x - i;
+      return [0, 1, 2].map((c) => Math.round(s[i][c] + (s[i+1][c] - s[i][c]) * f));
     }
 
-    function currentDomain() { return DATA[domain]; }
-    function currentTurn() { return currentDomain().turns[turnIdx]; }
-    function availableLayers() { return Object.keys(currentTurn().layers); }
-
-    function layerMeta(k) {
-      if (k === '2') return { label: '2 (FastV)', cls: 'layer-bad', color: '#c0392b', dashed: true };
-      if (k === '14') return { label: '14 (knee)', cls: 'layer-mid', color: '#b9770e', dashed: true };
-      return { label: '19,20,26 (ours)', cls: 'layer-good', color: '#117a65', dashed: false };
+    function layerInfo(k) {
+      if (k === '2')  return { name: 'layer 2',  cls: 'l-bad', col: '#c0392b', dash: true,  idx: 2 };
+      if (k === '14') return { name: 'layer 14', cls: 'l-mid', col: '#b9770e', dash: true,  idx: 14 };
+      return           { name: 'layer 26', cls: 'l-ok',  col: '#117a65', dash: false, idx: 26 };
     }
 
-    function renderControls() {
-      document.querySelectorAll('[data-domain]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.domain === domain);
-      });
+    function esc(s) {
+      return s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    }
 
-      const d = currentDomain();
-      const tc = $('turn-controls');
-      tc.innerHTML = '<span class="ctrl-label">turn</span>';
+    function renderBar() {
+      document.querySelectorAll('[data-dom]').forEach((b) => b.classList.toggle('on', b.dataset.dom === dom));
+      const d = DATA[dom];
+
+      const tc = $('turns');
+      tc.innerHTML = '<span class="lbl">query</span>';
       d.turns.forEach((t, i) => {
-        const btn = document.createElement('button');
-        btn.className = 'txt-btn' + (i === turnIdx ? ' active' : '');
-        btn.textContent = t.label.split(' · ')[0].toLowerCase() + ' (' + t.label.split(' · ')[1].toLowerCase() + ')';
-        btn.onclick = () => { turnIdx = i; if (!currentTurn().layers[layerKey]) layerKey = '19_20_26'; updateAll(false); };
-        tc.appendChild(btn);
+        const b = document.createElement('button');
+        b.className = 'btn' + (i === turnIdx ? ' on' : '');
+        const shortName = t.id === 'u1' ? 'turn 1 · u1' : t.id === 'f1' ? 'turn 2 · f1' : `turn ${i + 1}`;
+        b.textContent = shortName;
+        b.onclick = () => {
+          turnIdx = i;
+          showBlur = false;
+          if (!DATA[dom].turns[turnIdx].layers[layerKey]) layerKey = '19_20_26';
+          render();
+        };
+        tc.appendChild(b);
       });
 
-      const lc = $('layer-controls');
-      lc.innerHTML = '<span class="ctrl-label">--attn-layer</span>';
-      availableLayers().forEach((lk) => {
-        const m = layerMeta(lk);
-        const btn = document.createElement('button');
-        btn.className = 'txt-btn mono-btn ' + m.cls + (lk === layerKey ? ' active' : '');
-        btn.textContent = m.label;
-        btn.onclick = () => { layerKey = lk; updateAll(false); };
-        lc.appendChild(btn);
+      const lc = $('layers');
+      lc.innerHTML = '<span class="lbl">attention</span>';
+      Object.keys(d.turns[turnIdx].layers).forEach((k) => {
+        const info = layerInfo(k);
+        const b = document.createElement('button');
+        b.className = `btn ${info.cls}` + (k === layerKey ? ' on' : '');
+        b.textContent = info.name;
+        b.onclick = () => { layerKey = k; showBlur = false; render(); };
+        lc.appendChild(b);
       });
     }
 
-    async function drawScene() {
-      const d = currentDomain();
-      const t = currentTurn();
+    async function drawMain() {
+      const d = DATA[dom];
+      const t = d.turns[turnIdx];
       const L = t.layers[layerKey];
-      const meta = layerMeta(layerKey);
-      const im = await loadImage(d.image);
+      const info = layerInfo(layerKey);
+      const im = await loadImg(d.image);
 
-      $('viewer-wrap').classList.toggle('dark-img', domain === 'workstation');
-
-      const canvas = $('scene-canvas');
+      $('main-frame').classList.toggle('dark-bg', dom === 'workstation');
+      const canvas = $('canvas');
       const cw = 1280;
       const ch = Math.round(cw * (im.naturalHeight / im.naturalWidth));
       canvas.width = cw;
@@ -634,226 +334,131 @@
       const ctx = canvas.getContext('2d');
       ctx.drawImage(im, 0, 0, cw, ch);
 
-      if (showHeat && L.map) {
-        const hm = L.map;
-        const gh = hm.length, gw = hm[0].length;
+      if (L.map) {
+        const hm = L.map, gh = hm.length, gw = hm[0].length;
         const off = document.createElement('canvas');
-        off.width = gw;
-        off.height = gh;
+        off.width = gw; off.height = gh;
         const octx = off.getContext('2d');
-        const imgData = octx.createImageData(gw, gh);
-        for (let r = 0; r < gh; r++) {
-          for (let c = 0; c < gw; c++) {
-            const v = Math.pow(Math.max(0, Math.min(1, hm[r][c])), 1.35);
-            const [R, G, B] = ylOrRd(v);
-            const idx = (r * gw + c) * 4;
-            imgData.data[idx] = R;
-            imgData.data[idx + 1] = G;
-            imgData.data[idx + 2] = B;
-            imgData.data[idx + 3] = Math.round(255 * 0.72 * v);
-          }
+        const id = octx.createImageData(gw, gh);
+        for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) {
+          const v = Math.pow(Math.max(0, Math.min(1, hm[r][c])), 1.35);
+          const [R, G, B] = ylOrRd(v);
+          const p = (r * gw + c) * 4;
+          id.data[p] = R; id.data[p+1] = G; id.data[p+2] = B;
+          id.data[p+3] = Math.round(255 * 0.72 * v);
         }
-        octx.putImageData(imgData, 0, 0);
-        ctx.save();
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
+        octx.putImageData(id, 0, 0);
         ctx.drawImage(off, 0, 0, cw, ch);
-        ctx.restore();
       }
 
-      // Draw selected crop box
       const [ow, oh] = d.size;
       const [x1, y1, x2, y2] = L.box;
       const sx = cw / ow, sy = ch / oh;
-      ctx.save();
-      ctx.strokeStyle = meta.color;
+      ctx.strokeStyle = info.col;
       ctx.lineWidth = 3.5;
-      if (meta.dashed) ctx.setLineDash([10, 6]);
+      if (info.dash) ctx.setLineDash([10, 6]);
       ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
       ctx.setLineDash([]);
-      const lbl = `--attn-layer ${layerKey.replaceAll('_', ',')}  [${x1}, ${y1}, ${x2}, ${y2}]`;
-      ctx.font = '600 16px ui-monospace, Menlo, Consolas, monospace';
-      const tw = ctx.measureText(lbl).width + 14;
-      const ly = y1 * sy > 28 ? y1 * sy - 24 : y1 * sy + 4;
-      const lx = Math.min(cw - tw - 4, Math.max(4, x1 * sx));
-      ctx.fillStyle = meta.color;
-      ctx.fillRect(lx, ly, tw, 22);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(lbl, lx + 7, ly + 16);
-      ctx.restore();
     }
 
-    function buildTerminalLines() {
-      const d = currentDomain();
-      const t = currentTurn();
+    function drawCurve() {
+      const rec = DATA.phase_curve_512;
+      const activeL = layerInfo(layerKey).idx;
+      const W = 920, H = 128, padL = 26, padR = 14, padT = 14, padB = 22;
+      const xOf = (i) => padL + (i / 27) * (W - padL - padR);
+      const yOf = (v) => padT + (1 - v / 70) * (H - padT - padB);
+      const pts = rec.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(' ');
+      const x14 = xOf(14).toFixed(1);
+      const ax = xOf(activeL).toFixed(1), ay = yOf(rec[activeL]).toFixed(1);
+      const col = layerInfo(layerKey).col;
+
+      const ticks = [0, 2, 7, 14, 19, 26].map((i) =>
+        `<text x="${xOf(i).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="var(--ink-faint)">L${i}</text>`
+      ).join('');
+
+      $('curve-svg').innerHTML = `
+        <line x1="${x14}" y1="${padT}" x2="${x14}" y2="${H - padB}" stroke="var(--rule)" stroke-dasharray="4 3" stroke-width="1"/>
+        <text x="${Number(x14) + 6}" y="${padT + 10}" font-family="ui-monospace,monospace" font-size="10" fill="var(--ink-faint)">layer 14 knee</text>
+        <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="var(--rule)" stroke-width="1"/>
+        <polyline points="${pts}" fill="none" stroke="var(--ink-soft)" stroke-width="1.6"/>
+        <line x1="${ax}" y1="${ay}" x2="${ax}" y2="${H - padB}" stroke="${col}" stroke-width="1.2" stroke-dasharray="2 2"/>
+        <circle cx="${ax}" cy="${ay}" r="4.5" fill="${col}" stroke="var(--plaster)" stroke-width="1.5"/>
+        ${ticks}
+      `;
+      $('curve-readout').textContent = `L${activeL}: ${rec[activeL].toFixed(1)}% recall@1`;
+    }
+
+    function render() {
+      renderBar();
+      const d = DATA[dom];
+      const t = d.turns[turnIdx];
       const L = t.layers[layerKey];
-      const layerArg = layerKey.replaceAll('_', ',');
-      const vitLine = t.global_vit_ms === 0
-        ? `global_vit=0.0 ms (prefix KV cache hit, ${d.prefix_tokens} tok / ${d.prefix_kv_mib} MiB)`
-        : `global_vit=${t.global_vit_ms.toFixed(1)} ms (initial encode, ${d.prefix_tokens} tok / ${d.prefix_kv_mib} MiB)`;
-      const ansCls = L.hit ? 't-ok' : 't-bad';
-      const verdict = L.hit ? 'EXACT' : 'WRONG / HALLUCINATION';
-      const imgFile = domain === 'schematic' ? 'arduino_uno_4k.png' : 'vscode_4k.png';
-      return [
-        { cls: 't-cmd', text: `$ python scripts/live_cli.py ${imgFile} --mode prefix-kv --attn-layers ${layerArg}` },
-        { cls: 't-dim', text: `image=${imgFile} (${d.size[0]}x${d.size[1]})  grid=${d.grid_hw[1]}x${d.grid_hw[0]}=${d.prefix_tokens} tok` },
-        { cls: '', text: `${vitLine}` },
-        { cls: 't-dim', text: `------------------------------------------------------------` },
-        { cls: '', text: `turn ${turnIdx + 1} > ${t.question}` },
-        { cls: '', text: `crop_box=${JSON.stringify(L.box)}  prefill=${L.prefill_ms.toFixed(1)} ms` },
-        { cls: ansCls, text: `answer: ${L.answer}   [${verdict}]` },
-        { cls: 't-dim', text: `ground_truth: ${t.gt}` },
-        { cls: 't-dim', text: `` },
-        { cls: 't-cmd', text: `$ # baselines on the exact same H100 turn:` },
-        { cls: 't-dim', text: `highres-3584 (${t.highres_tokens} tok re-encoded): ${t.highres_ms.toFixed(1)} ms prefill -> ${t.highres_answer}` },
-        { cls: 't-dim', text: `uniform-512  (downsampled): ${t.u512_ms.toFixed(1)} ms prefill -> ${t.u512_answer}` },
-        { cls: 't-dim', text: `fastv-l2     (80% dropped at L2): -> ${t.fastv_answer}` },
-      ];
-    }
+      const info = layerInfo(layerKey);
 
-    function renderStaticTerminal() {
-      if (raceRaf) { cancelAnimationFrame(raceRaf); raceRaf = null; }
-      const t = currentTurn();
-      const L = t.layers[layerKey];
-      const maxMs = Math.max(t.highres_ms, L.prefill_ms, 100);
-      $('bar-hr').style.width = ((t.highres_ms / maxMs) * 100).toFixed(1) + '%';
-      $('bar-ours').style.width = ((L.prefill_ms / maxMs) * 100).toFixed(1) + '%';
-      $('bar-hr-ms').textContent = `${t.highres_ms.toFixed(1)} ms`;
-      $('bar-ours-ms').textContent = `${L.prefill_ms.toFixed(1)} ms`;
-      $('bar-hr-sub').textContent = `${t.highres_tokens.toLocaleString()} visual tokens re-encoded from scratch`;
-      $('bar-ours-sub').textContent = t.global_vit_ms === 0
-        ? `0.0 ms global ViT (cached prefix) + 1:1 foveal crop`
-        : `initial ${t.global_vit_ms.toFixed(1)} ms prefix cache + 1:1 foveal crop`;
-      const ratio = t.highres_ms / Math.max(1, L.prefill_ms);
-      $('race-speedup').textContent = `${ratio.toFixed(1)}x faster prefill`;
+      $('question').textContent = `“${t.question}”`;
+      $('crop-title').textContent = showBlur ? 'uniform-512 (baseline sees)' : `${info.name} · 1:1 crop`;
+      $('btn-blur').textContent = showBlur ? 'back to 1:1 crop' : 'compare uniform-512';
+      $('crop-img').src = showBlur ? t.u512_crop : L.crop;
 
-      const lines = buildTerminalLines();
-      $('term-out').innerHTML = lines.map((ln) => `<span class="${ln.cls}">${esc(ln.text)}</span>`).join('\n');
-    }
-
-    function runLiveRace() {
-      if (raceRaf) cancelAnimationFrame(raceRaf);
-      const t = currentTurn();
-      const L = t.layers[layerKey];
-      const hrMs = t.highres_ms;
-      const oursMs = L.prefill_ms;
-      const totalMs = Math.max(hrMs, oursMs) + 120;
-      const lines = buildTerminalLines();
-
-      $('bar-hr').style.width = '0%';
-      $('bar-ours').style.width = '0%';
-      $('term-out').innerHTML = lines.slice(0, 5).map((ln) => `<span class="${ln.cls}">${esc(ln.text)}</span>`).join('\n')
-        + `\n<span class="t-dim">running on H100 timeline...</span>`;
-
-      const t0 = performance.now();
-      let oursDone = false;
-      function tick(now) {
-        const el = now - t0;
-        const pHr = Math.min(1, el / hrMs);
-        const pOurs = Math.min(1, el / oursMs);
-        $('bar-hr').style.width = (pHr * 100).toFixed(1) + '%';
-        $('bar-ours').style.width = (pOurs * (oursMs / hrMs) * 100).toFixed(1) + '%';
-        $('bar-hr-ms').textContent = `${Math.min(el, hrMs).toFixed(0)} / ${hrMs.toFixed(1)} ms`;
-        $('bar-ours-ms').textContent = `${Math.min(el, oursMs).toFixed(0)} / ${oursMs.toFixed(1)} ms`;
-
-        if (!oursDone && el >= oursMs) {
-          oursDone = true;
-          $('term-out').innerHTML = lines.slice(0, 8).map((ln) => `<span class="${ln.cls}">${esc(ln.text)}</span>`).join('\n')
-            + `\n<span class="t-dim">\nwaiting for HighRes-3584 prefill (${(hrMs - oursMs).toFixed(0)} ms remaining)...</span>`;
-        }
-        if (el < totalMs) {
-          raceRaf = requestAnimationFrame(tick);
-        } else {
-          raceRaf = null;
-          renderStaticTerminal();
-        }
-      }
-      raceRaf = requestAnimationFrame(tick);
-    }
-
-    function esc(s) {
-      return s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-    }
-
-    function updateAll(startRace = false) {
-      renderControls();
-      const d = currentDomain();
-      const t = currentTurn();
-      const L = t.layers[layerKey];
-
-      $('prompt-q').textContent = `“${t.question}”`;
-      $('prompt-meta').textContent = `prefix cached once: ${d.prefix_tokens} tok (${d.prefix_kv_mib} MiB) · global ViT this turn: ${t.global_vit_ms.toFixed(1)} ms`;
-      $('viewer-caption').textContent = `${d.title} · ${d.size[0]}×${d.size[1]} · ground truth: ${t.gt}`;
-
-      $('img-u512').src = t.u512_crop;
-      $('u512-ms').textContent = `${t.u512_ms.toFixed(1)} ms`;
+      const vitTag = t.global_vit_ms === 0 ? '0 ms re-encode' : `${t.global_vit_ms.toFixed(0)} ms prefix`;
+      const speedup = (t.highres_ms / Math.max(1, L.prefill_ms)).toFixed(1);
       const u512Ok = t.u512_answer.toLowerCase().includes(t.gt.split(',')[0].toLowerCase().slice(0, 8));
-      $('ans-u512').innerHTML = `output: <strong class="${u512Ok ? 'tag-ok' : 'tag-bad'}">${esc(t.u512_answer)}</strong>`;
 
-      $('img-ours').src = L.crop;
-      $('ours-crop-title').textContent = `--attn-layer ${layerKey.replaceAll('_', ',')} crop`;
-      $('ours-ms').textContent = `${L.prefill_ms.toFixed(1)} ms`;
-      $('ans-ours').innerHTML = `output: <strong class="${L.hit ? 'tag-ok' : 'tag-bad'}">${esc(L.answer)}</strong>`;
+      $('rows').innerHTML = `
+        <div class="row">
+          <span class="k">${info.name}</span>
+          <span class="v ${L.hit ? 'ok' : 'bad'}">${esc(L.answer)}</span>
+          <span class="t">${L.prefill_ms.toFixed(0)} ms · ${vitTag}</span>
+        </div>
+        <div class="row">
+          <span class="k">uniform-512</span>
+          <span class="v ${u512Ok ? 'ok' : 'bad'}">${esc(t.u512_answer)}</span>
+          <span class="t">${t.u512_ms.toFixed(0)} ms</span>
+        </div>
+        <div class="row">
+          <span class="k">highres-3584</span>
+          <span class="v">${esc(t.highres_answer)}</span>
+          <span class="t">${t.highres_ms.toFixed(0)} ms (${speedup}&times; slower)</span>
+        </div>
+      `;
 
-      $('layer-note').textContent = L.note;
-
-      drawScene();
-      if (startRace) runLiveRace();
-      else renderStaticTerminal();
+      $('note').textContent = L.note;
+      drawMain();
+      drawCurve();
     }
 
-    document.querySelectorAll('[data-domain]').forEach((b) => {
-      b.addEventListener('click', () => {
-        domain = b.dataset.domain;
-        turnIdx = 0;
+    document.querySelectorAll('[data-dom]').forEach((b) => {
+      b.onclick = () => {
+        dom = b.dataset.dom;
+        turnIdx = dom === 'schematic' ? 1 : 0;
         layerKey = '19_20_26';
-        updateAll(false);
-      });
+        showBlur = false;
+        render();
+      };
     });
 
-    $('btn-heat').addEventListener('click', () => {
-      showHeat = !showHeat;
-      $('btn-heat').textContent = `heatmap: ${showHeat ? 'on' : 'off'}`;
-      $('btn-heat').classList.toggle('active', showHeat);
-      drawScene();
-    });
-
-    $('btn-race').addEventListener('click', () => runLiveRace());
+    $('btn-blur').onclick = () => { showBlur = !showBlur; render(); };
 
     window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.code === 'ArrowRight') {
-        e.preventDefault();
-        turnIdx = (turnIdx + 1) % currentDomain().turns.length;
-        if (!currentTurn().layers[layerKey]) layerKey = '19_20_26';
-        updateAll(false);
+        turnIdx = (turnIdx + 1) % DATA[dom].turns.length;
+        if (!DATA[dom].turns[turnIdx].layers[layerKey]) layerKey = '19_20_26';
+        showBlur = false;
+        render();
       } else if (e.code === 'ArrowLeft') {
-        e.preventDefault();
-        turnIdx = (turnIdx - 1 + currentDomain().turns.length) % currentDomain().turns.length;
-        if (!currentTurn().layers[layerKey]) layerKey = '19_20_26';
-        updateAll(false);
+        turnIdx = (turnIdx - 1 + DATA[dom].turns.length) % DATA[dom].turns.length;
+        if (!DATA[dom].turns[turnIdx].layers[layerKey]) layerKey = '19_20_26';
+        showBlur = false;
+        render();
       } else if (e.key.toLowerCase() === 'l') {
-        const ks = availableLayers();
+        const ks = Object.keys(DATA[dom].turns[turnIdx].layers);
         layerKey = ks[(ks.indexOf(layerKey) + 1) % ks.length];
-        updateAll(false);
-      } else if (e.code === 'Space' || e.key.toLowerCase() === 'r') {
-        e.preventDefault();
-        runLiveRace();
+        showBlur = false;
+        render();
       }
     });
 
-    fetch('demo_data.json')
-      .then((r) => r.json())
-      .then((j) => {
-        DATA = j;
-        // Start on Turn 2 (F1 USB fuse) so the 0.0 ms KV cache hit + L2 vs L14 vs L26 punchline is immediately visible!
-        turnIdx = 1;
-        layerKey = '19_20_26';
-        updateAll(false);
-      })
-      .catch((err) => {
-        $('term-out').textContent = 'Error loading demo_data.json: ' + err.message;
-      });
+    fetch('demo_data.json').then((r) => r.json()).then((j) => { DATA = j; render(); });
   </script>
 </body>
 </html>
