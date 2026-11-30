@@ -1,891 +1,859 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Prefix-KV Foveation · inside Qwen2.5-VL-7B</title>
-<script type="importmap">
-{ "imports": { "three": "../earth/three.module.js", "three/addons/": "../earth/addons/" } }
-</script>
-<style>
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0; height: 100%; overflow: hidden;
-    background: #06080d; color: #e8edf3;
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", Arial, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -webkit-user-select: none; user-select: none;
-  }
-  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; }
-  #gl:active { cursor: grabbing; }
-  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>self-foveating vlms — dylan tirandaz</title>
+  <meta name="description" content="Post-phase-transition attention-guided zoom with persistent Prefix-KV caching in frozen Qwen2.5-VL-7B.">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/toggle.js"></script>
+  <style>
+    .foveate-page {
+      max-width: 72rem;
+      margin: 0 auto;
+      padding: 2.1rem 2rem 4.5rem;
+    }
 
-  .top {
-    position: fixed; top: 20px; left: 26px; right: 26px; z-index: 5;
-    display: flex; justify-content: space-between; align-items: baseline; gap: 24px;
-    pointer-events: none;
-  }
-  .q { font-size: clamp(13px, 1.25vw, 15px); font-weight: 450; max-width: 720px; line-height: 1.4; }
-  .q .meta { color: #7f8da0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; margin-right: 10px; }
-  .nav { display: flex; gap: 18px; pointer-events: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; white-space: nowrap; }
-  .nav a, .nav button {
-    background: none; border: 0; padding: 0; color: #7f8da0; text-decoration: none;
-    cursor: pointer; font: inherit; transition: color .14s;
-  }
-  .nav a:hover, .nav button:hover, .nav button.on { color: #e8edf3; }
-  .nav button.on { text-decoration: underline; text-underline-offset: 5px; }
+    .crumb {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+      font-size: 0.92rem;
+      color: var(--ink-soft);
+      margin-bottom: 1.25rem;
+    }
+    .crumb nav { display: flex; gap: 1.25rem; }
 
-  .lbl {
-    position: fixed; left: 0; top: 0; z-index: 4; pointer-events: none;
-    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; letter-spacing: .04em;
-    color: #9fb0c3; white-space: nowrap; transform: translate(-50%, -50%);
-    text-shadow: 0 1px 6px rgba(0,0,0,.9);
-  }
-  .lbl[hidden] { display: none; }
+    .lead h1 {
+      font-size: clamp(2rem, 3.2vw, 2.65rem);
+      font-weight: 400;
+      line-height: 1.1;
+      margin-bottom: 0.7rem;
+    }
+    .lead p {
+      max-width: 48rem;
+      color: var(--ink-soft);
+      font-size: 1.04rem;
+      line-height: 1.55;
+    }
+    .lead code, .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.84em;
+      font-variant-numeric: tabular-nums;
+    }
 
-  .caption {
-    position: fixed; left: 26px; right: 26px; bottom: 78px; z-index: 5; pointer-events: none;
-    max-width: 780px; font-size: clamp(13.5px, 1.3vw, 16px); line-height: 1.45; color: #e8edf3;
-    text-shadow: 0 1px 8px rgba(0,0,0,.9);
-  }
-  .caption .n { color: #7f8da0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; margin-right: 10px; }
+    /* Hairline control strip — plain typographic links, zero pill chrome */
+    .controls {
+      margin-top: 1.35rem;
+      padding: 0.85rem 0;
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.9rem 1.8rem;
+      font-size: 0.94rem;
+    }
+    .ctrl-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.35rem 0.95rem;
+    }
+    .ctrl-label {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+      color: var(--ink-faint);
+      letter-spacing: 0.02em;
+    }
+    .txt-btn {
+      background: none;
+      border: 0;
+      padding: 0;
+      font: inherit;
+      color: var(--ink-soft);
+      cursor: pointer;
+      text-decoration: underline;
+      text-decoration-color: transparent;
+      text-underline-offset: 4px;
+      transition: color 0.15s, text-decoration-color 0.15s;
+    }
+    .txt-btn:hover { color: var(--ink); text-decoration-color: var(--rule); }
+    .txt-btn.active {
+      color: var(--ink);
+      text-decoration-color: var(--gold);
+      text-decoration-thickness: 1.5px;
+    }
+    .txt-btn.mono-btn {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+    }
+    .txt-btn.layer-bad.active { color: #b23a2c; text-decoration-color: #b23a2c; }
+    .txt-btn.layer-mid.active { color: #9a6510; text-decoration-color: #9a6510; }
+    .txt-btn.layer-good.active { color: #117a65; text-decoration-color: #117a65; }
+    [data-theme="dark"] .txt-btn.layer-bad.active { color: #e27a6e; text-decoration-color: #e27a6e; }
+    [data-theme="dark"] .txt-btn.layer-mid.active { color: #e0ad58; text-decoration-color: #e0ad58; }
+    [data-theme="dark"] .txt-btn.layer-good.active { color: #67c4ae; text-decoration-color: #67c4ae; }
 
-  .bottom {
-    position: fixed; left: 26px; right: 26px; bottom: 20px; z-index: 6;
-    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px;
-    padding-top: 12px; border-top: 1px solid rgba(255,255,255,.10);
-    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
-  }
-  .steps { display: flex; align-items: center; gap: 8px; }
-  .ctrl {
-    background: none; border: 1px solid rgba(255,255,255,.20); color: #e8edf3;
-    font: inherit; padding: 4px 11px; border-radius: 3px; cursor: pointer;
-    white-space: nowrap; transition: border-color .14s, background .14s;
-  }
-  .ctrl:hover { border-color: #fff; background: rgba(255,255,255,.06); }
-  .ctrl.on { border-color: #fff; background: rgba(255,255,255,.12); }
-  .ctrl:disabled { opacity: .35; cursor: default; }
-  .count { color: #7f8da0; min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+    .run-link {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+      color: var(--ink);
+      background: none;
+      border: 1px solid var(--rule);
+      padding: 0.28rem 0.7rem;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .run-link:hover { border-color: var(--gold); background: var(--card); }
 
-  .track { display: none; align-items: center; gap: 12px; flex: 1 1 380px; max-width: 640px; }
-  .track.show { display: flex; }
-  .slider-box { position: relative; flex: 1; display: flex; align-items: center; min-width: 160px; height: 30px; }
-  .slider-box svg { position: absolute; left: 5px; right: 5px; top: 0; width: calc(100% - 10px); height: 30px; pointer-events: none; }
-  .tick-lbl { position: absolute; top: -14px; transform: translateX(-50%); font-size: 9px; color: #7f8da0; pointer-events: none; white-space: nowrap; }
-  .tick-lbl[style*="right"] { transform: none; color: #5b6b7e; }
-  input[type="range"] { position: relative; z-index: 1; width: 100%; appearance: none; height: 2px; background: rgba(255,255,255,.22); outline: none; cursor: pointer; margin: 0; }
-  input[type="range"]::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; border-radius: 50%; background: #fff; cursor: pointer; }
-  input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border: 0; border-radius: 50%; background: #fff; cursor: pointer; }
-  .wipe { align-items: center; gap: 10px; flex: 1; min-width: 200px; }
-  .wipe span { color: #7f8da0; font-size: 11px; white-space: nowrap; }
-  .wipe .bad { color: #ff8a8a; } .wipe .ok { color: #7ee2a8; }
+    /* Prompt bar */
+    .prompt-row {
+      margin-top: 1.15rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.5rem 1.5rem;
+    }
+    .prompt-q {
+      font-size: 1.06rem;
+      color: var(--ink);
+      font-style: italic;
+    }
+    .prompt-meta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+      color: var(--ink-faint);
+      font-variant-numeric: tabular-nums;
+    }
 
-  .stat { white-space: nowrap; font-variant-numeric: tabular-nums; color: #9fb0c3; }
-  .stat b { color: #fff; font-weight: 600; }
-  .verdict { display: flex; gap: 18px; align-items: baseline; font-variant-numeric: tabular-nums; color: #9fb0c3; }
-  .verdict b { font-weight: 600; }
-  .verdict .bad b { color: #ff8a8a; }
-  .verdict .ok b { color: #7ee2a8; }
+    /* Main 2-column stage */
+    .stage {
+      margin-top: 1rem;
+      display: grid;
+      grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+      gap: 1.75rem;
+      align-items: start;
+    }
 
-  #load {
-    position: fixed; inset: 0; z-index: 20; background: #06080d;
-    display: flex; align-items: center; justify-content: center;
-    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #7f8da0;
-  }
-  .hint { position: fixed; top: 48px; right: 26px; z-index: 4; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; color: #5b6b7e; pointer-events: none; }
+    .viewer-wrap {
+      position: relative;
+      background: #ffffff;
+      border: 1px solid var(--rule);
+      line-height: 0;
+    }
+    .viewer-wrap.dark-img { background: #141414; }
+    #scene-canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .viewer-foot {
+      margin-top: 0.55rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+      font-size: 0.82rem;
+      color: var(--ink-soft);
+    }
 
-  @media (max-width: 820px) {
-    .top { top: 12px; left: 14px; right: 14px; flex-direction: column; gap: 6px; }
-    .nav { gap: 12px; font-size: 11px; }
-    .hint { display: none; }
-    .caption { left: 14px; right: 14px; bottom: 120px; font-size: 13px; }
-    .bottom { left: 14px; right: 14px; bottom: 12px; gap: 10px; }
-    .verdict { gap: 10px; font-size: 11px; flex-wrap: wrap; }
-  }
-</style>
+    /* Side-by-side 1:1 crop inspection below full image */
+    .crops-grid {
+      margin-top: 1.15rem;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    .crop-col {
+      border-top: 1px solid var(--rule);
+      padding-top: 0.55rem;
+    }
+    .crop-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.5rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.75rem;
+      color: var(--ink-soft);
+      margin-bottom: 0.45rem;
+    }
+    .crop-frame {
+      border: 1px solid var(--rule);
+      background: #fff;
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+    }
+    .crop-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .crop-ans {
+      margin-top: 0.45rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .tag-bad { color: #b23a2c; }
+    .tag-ok { color: #117a65; }
+    [data-theme="dark"] .tag-bad { color: #e27a6e; }
+    [data-theme="dark"] .tag-ok { color: #67c4ae; }
+
+    /* Right column: bare-metal H100 terminal log + 1x latency race */
+    .term-col {
+      display: flex;
+      flex-direction: column;
+      gap: 1.1rem;
+    }
+    .race-box {
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+      padding: 0.8rem 0;
+    }
+    .race-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.76rem;
+      color: var(--ink-soft);
+      margin-bottom: 0.7rem;
+    }
+    .bar-row { margin-bottom: 0.65rem; }
+    .bar-row:last-child { margin-bottom: 0; }
+    .bar-head {
+      display: flex;
+      justify-content: space-between;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.75rem;
+      margin-bottom: 0.25rem;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-track {
+      height: 6px;
+      background: var(--rule);
+      position: relative;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      transition: width 0.04s linear;
+    }
+    .bar-fill.hr { background: var(--ink-faint); }
+    .bar-fill.ours { background: #117a65; }
+    [data-theme="dark"] .bar-fill.ours { background: #67c4ae; }
+    .bar-sub {
+      margin-top: 0.22rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.71rem;
+      color: var(--ink-soft);
+    }
+
+    .term {
+      background: #141212;
+      color: #e6dfd5;
+      border: 1px solid var(--rule);
+      padding: 0.9rem 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.73rem;
+      line-height: 1.52;
+      white-space: pre-wrap;
+      word-break: break-word;
+      min-height: 19.5rem;
+      max-height: 28rem;
+      overflow-y: auto;
+      font-variant-numeric: tabular-nums;
+    }
+    .term .t-dim { color: #8c8279; }
+    .term .t-cmd { color: #e6c07b; }
+    .term .t-ok { color: #7cd4b8; }
+    .term .t-bad { color: #e27a6e; }
+
+    .layer-note {
+      font-size: 0.92rem;
+      color: var(--ink-soft);
+      line-height: 1.5;
+    }
+
+    /* Static pure-evidence figure section */
+    .section-block {
+      margin-top: 4rem;
+      padding-top: 2rem;
+      border-top: 1px solid var(--rule);
+    }
+    .section-block h2 {
+      font-size: 1.5rem;
+      font-weight: 400;
+      margin-bottom: 0.45rem;
+    }
+    .section-block .sec-sub {
+      color: var(--ink-soft);
+      max-width: 50rem;
+      margin-bottom: 1.35rem;
+      font-size: 0.98rem;
+    }
+    .fig-link {
+      display: block;
+      border: 1px solid var(--rule);
+      background: #faf9f5;
+      text-decoration: none;
+    }
+    .fig-link img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .fig-cap {
+      margin-top: 0.65rem;
+      font-size: 0.88rem;
+      color: var(--ink-soft);
+      max-width: 56rem;
+    }
+
+    /* Plain typographic results table */
+    .results-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+      margin-top: 1rem;
+    }
+    .results-table th, .results-table td {
+      text-align: left;
+      padding: 0.65rem 0.75rem 0.65rem 0;
+      border-bottom: 1px solid var(--rule);
+      vertical-align: top;
+    }
+    .results-table th {
+      font-weight: 400;
+      color: var(--ink-faint);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--ink-faint);
+    }
+    .results-table td.num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .kbd-hint {
+      margin-top: 0.55rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      color: var(--ink-faint);
+    }
+
+    @media (max-width: 960px) {
+      .foveate-page { padding: 2rem 1.15rem 3.5rem; }
+      .stage { grid-template-columns: 1fr; }
+      .crops-grid { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
 <body>
-<div id="load">loading H100 attention tensors…</div>
-<canvas id="gl"></canvas>
-
-<div class="top">
-  <div class="q" id="q-text"></div>
-  <div class="nav">
-    <button data-scene="8k">8K Golf</button>
-    <button data-scene="bw">4K Broadway</button>
-    <button data-scene="du">4K Monument</button>
-    <button data-scene="dt">Desktop 3-turn</button>
-    <a href="https://github.com/dylantirandaz/self-foveating-vlm" target="_blank" rel="noopener">code</a>
-    <a href="../">home</a>
-  </div>
-</div>
-<div class="hint">Space / arrows step · drag orbits · scroll zooms</div>
-
-<div class="lbl" id="lbl-p1" hidden></div>
-<div class="lbl" id="lbl-p2" hidden></div>
-
-<div class="caption" id="caption"></div>
-
-<div class="bottom">
-  <div class="steps">
-    <button class="ctrl" id="btn-prev">Prev</button>
-    <button class="ctrl" id="btn-next">Next</button>
-    <span class="count" id="count"></span>
-  </div>
-
-  <div class="track" id="track-8k">
-    <div class="slider-box">
-      <svg id="spark" viewBox="0 0 270 30" preserveAspectRatio="none"></svg>
-      <span class="tick-lbl" style="left: calc(5px + (100% - 10px) * 0.5185);">L14</span>
-      <span class="tick-lbl" style="right: 5px;">R@1</span>
-      <input id="sl" type="range" min="0" max="27" step="0.05" value="0">
+  <main class="foveate-page">
+    <div class="crumb">
+      <a href="../">&larr; dylantirandaz.com</a>
+      <nav>
+        <a href="https://github.com/dylantirandaz/self-foveating-vlm" target="_blank" rel="noopener">github</a>
+        <a href="assets/schematic_phase_transition.png" target="_blank" rel="noopener">300-dpi figure</a>
+      </nav>
     </div>
-    <button class="ctrl" id="btn-pass2">Pass 2</button>
-    <div class="stat" id="stat-8k"></div>
-  </div>
 
-  <div class="track" id="track-4k">
-    <button class="ctrl" data-stage="l2">L02</button>
-    <button class="ctrl" data-stage="deep">L19 / 20 / 26</button>
-    <button class="ctrl" data-stage="p2">Pass 2</button>
-    <div class="stat" id="stat-4k"></div>
-  </div>
+    <header class="lead">
+      <h1>self-foveating vlms</h1>
+      <p>
+        Inside frozen <code>Qwen2.5-VL-7B</code>, spatial grounding undergoes a sharp phase transition at
+        <strong>Layer 14</strong> — well after <strong>Layer 2</strong>, where token-pruning methods like FastV
+        permanently drop 80% of the image. Encoding a 4K image once into a <code>~20 MiB</code> persistent Prefix-KV
+        lets the model jump its own 1:1 native crop across distant regions on subsequent turns with
+        <code>0.0 ms</code> global ViT cost and zero training.
+      </p>
+    </header>
 
-  <div class="track" id="track-dt">
-    <button class="ctrl" data-turn="0">Turn 1</button>
-    <button class="ctrl" data-turn="1">Turn 2</button>
-    <button class="ctrl" data-turn="2">Turn 3</button>
-    <button class="ctrl" id="btn-fastv">FastV view</button>
-    <div class="stat" id="stat-dt"></div>
-  </div>
+    <section aria-label="Interactive H100 trace">
+      <div class="controls">
+        <div class="ctrl-group">
+          <span class="ctrl-label">artifact</span>
+          <button class="txt-btn active" data-domain="schematic">arduino uno rev3 (4096&times;2895)</button>
+          <button class="txt-btn" data-domain="workstation">vs code workspace (2560&times;1664)</button>
+        </div>
+        <div class="ctrl-group" id="turn-controls"></div>
+        <div class="ctrl-group" id="layer-controls"></div>
+        <div>
+          <button class="run-link" id="btn-race" type="button">run 1&times; H100 race</button>
+        </div>
+      </div>
 
-  <div class="track wipe" id="track-wipe">
-    <span class="bad">Uniform-512</span>
-    <input id="wipe" type="range" min="0" max="1" step="0.005" value="0">
-    <span class="ok">Native 1:1</span>
-  </div>
+      <div class="prompt-row">
+        <div class="prompt-q" id="prompt-q"></div>
+        <div class="prompt-meta" id="prompt-meta"></div>
+      </div>
 
-  <div class="verdict" id="verdict"></div>
-</div>
+      <div class="stage">
+        <div>
+          <div class="viewer-wrap" id="viewer-wrap">
+            <canvas id="scene-canvas"></canvas>
+          </div>
+          <div class="viewer-foot">
+            <span id="viewer-caption" class="mono"></span>
+            <button class="txt-btn mono-btn active" id="btn-heat" type="button">heatmap: on</button>
+          </div>
 
-<script type="module">
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+          <div class="crops-grid">
+            <div class="crop-col">
+              <div class="crop-head">
+                <span>uniform-512 (baseline sees)</span>
+                <span id="u512-ms"></span>
+              </div>
+              <div class="crop-frame"><img id="img-u512" alt="Uniform-512 downsampled crop"></div>
+              <div class="crop-ans" id="ans-u512"></div>
+            </div>
+            <div class="crop-col">
+              <div class="crop-head">
+                <span id="ours-crop-title">1:1 native crop</span>
+                <span id="ours-ms"></span>
+              </div>
+              <div class="crop-frame"><img id="img-ours" alt="Selected 1:1 native crop"></div>
+              <div class="crop-ans" id="ans-ours"></div>
+            </div>
+          </div>
+        </div>
 
-const TOKEN_PX = 28;
-const DECK_W = 9.4;
-const TILE_H = 0.035;
-const TILE_GAP = 0.016;
-const MAX_LIFT = 2.0;
-const SNR_REF = 10.2;
-const LAYER_SPEED = 7.0;
-const SMOOTH = 9.0;
-const PLATE_LIFT = 2.3;
-const PLATE_MAG = 1.8;
-const PLATE_TILT = 0.52;
-const QUAD_LEVEL_H = [0, 0.16, 0.38, 0.72];
-const QUAD_STAGE_MS = 420;
-const CAM_POS = new THREE.Vector3(0, 7.6, 10.4);
-const CAM_TGT = new THREE.Vector3(0, 0.6, 0.2);
-const COL_OK = 0x7ee2a8;
-const COL_BAD = 0xff8a8a;
+        <div class="term-col">
+          <div class="race-box">
+            <div class="race-title">
+              <span>real H100 prefill latency (this turn)</span>
+              <span id="race-speedup"></span>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head">
+                <span>HighRes-3584 (re-encodes full image)</span>
+                <span id="bar-hr-ms">—</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill hr" id="bar-hr"></div></div>
+              <div class="bar-sub" id="bar-hr-sub"></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head">
+                <span>Prefix-KV (ours, cached overview)</span>
+                <span id="bar-ours-ms">—</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill ours" id="bar-ours"></div></div>
+              <div class="bar-sub" id="bar-ours-sub"></div>
+            </div>
+          </div>
 
-const canvas = document.getElementById('gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setClearColor(0x06080d, 1);
+          <div class="term" id="term-out" aria-live="polite"></div>
+          <p class="layer-note" id="layer-note"></p>
+          <div class="kbd-hint">keys: &larr;/&rarr; turns &middot; l cycles --attn-layer &middot; space runs 1&times; H100 race</div>
+        </div>
+      </div>
+    </section>
 
-const scene = new THREE.Scene();
-scene.add(new THREE.AmbientLight(0xffffff, 1.0));
-const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.copy(CAM_POS);
-const controls = new OrbitControls(camera, canvas);
-controls.enableDamping = true;
-controls.dampingFactor = 0.07;
-controls.target.copy(CAM_TGT);
-controls.minDistance = 3.5;
-controls.maxDistance = 26;
-controls.maxPolarAngle = Math.PI * 0.49;
+    <section class="section-block">
+      <h2>the layer-14 phase transition</h2>
+      <p class="sec-sub">
+        Every panel below is measured verbatim on an NVIDIA H100 running frozen <code>Qwen2.5-VL-7B-Instruct</code>
+        with zero fine-tuning and no external detector. Flipping one flag — <code>--attn-layers 2</code> vs.
+        <code>--attn-layers 26</code> — separates blind corner sinks from a single-peak lock on fuse <code>F1</code>.
+      </p>
+      <a class="fig-link" href="assets/schematic_phase_transition.png" target="_blank" rel="noopener">
+        <img src="assets/schematic_phase_transition.webp" alt="Layer 2 vs Layer 14 vs Layer 26 spatial localization phase transition on 4K Arduino Uno schematic with 28-layer Recall@1 curve">
+      </a>
+      <p class="fig-cap">
+        <strong>Top:</strong> Real H100 self-attention overlaid on the 4096&times;2895 Arduino Uno Rev3 schematic for
+        the fuse <code>F1</code> query (dotted navy box marks true <code>F1</code>; colored box marks the layer's selected crop).
+        <strong>Middle:</strong> Resulting 1:1 native crops and unedited model outputs.
+        <strong>Bottom:</strong> 28-layer spatial grounding Recall@1 across <code>512</code>-token and <code>256</code>-token
+        Prefix-KV budgets (<code>17.4% / 8.7%</code> at Layer 2 &rarr; <code>43.5%</code> knee at Layer 14 &rarr; <code>63.5% / 57.4%</code> at Layer 26).
+        Click figure for full 300-DPI PNG.
+      </p>
+    </section>
 
-let camTween = 0;
-controls.addEventListener('start', () => { camTween = 0; });
+    <section class="section-block">
+      <h2>four-domain multi-turn H100 evaluation</h2>
+      <p class="sec-sub">
+        All four frontier domains tested under the exact same 3-turn protocol on an H100 (12 multi-turn queries &times; 4 methods),
+        including failure modes. Prefix-KV excels on structured visual artifacts (code workspaces, CAD schematics) and struggles on
+        uniform-density abstract maps where attention defaults to central text hubs.
+      </p>
+      <table class="results-table">
+        <thead>
+          <tr>
+            <th>domain</th>
+            <th>uniform-512</th>
+            <th>fastv (l2 80% drop)</th>
+            <th>highres-3584 (every turn)</th>
+            <th>prefix-kv (ours, 0 ms vit t2+)</th>
+            <th>notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>VS Code workspace</strong><br><span class="mono" style="color:var(--ink-faint)">ScreenSpot-Pro, 2560&times;1664</span></td>
+            <td class="num">1 / 3<br><span style="color:var(--ink-faint)">155–163 ms</span></td>
+            <td class="num tag-bad">0 / 3<br>spatial amnesia</td>
+            <td class="num">3 / 3<br><span style="color:var(--ink-faint)">1,038–1,046 ms/turn</span></td>
+            <td class="num tag-ok"><strong>3 / 3</strong><br>305–309 ms (3.4&times;)</td>
+            <td>Reads exact hover path, <code>(512, 512) JPEG</code>, and <code>v1.60</code> across 3 panes from one 21.0 MiB prefix.</td>
+          </tr>
+          <tr>
+            <td><strong>Arduino Uno Rev3 schematic</strong><br><span class="mono" style="color:var(--ink-faint)">4096&times;2895 CAD</span></td>
+            <td class="num tag-bad">0 / 3<br>78L05, 2A</td>
+            <td class="num tag-bad">0 / 3<br>78L05, 2A</td>
+            <td class="num">2 / 3<br><span style="color:var(--ink-faint)">1,015–1,071 ms/turn</span></td>
+            <td class="num tag-ok"><strong>2 / 3</strong><br>206–435 ms (4.8&times;)</td>
+            <td>Exact <code>NCP1117ST50T3G</code> and <code>MF-MSMF050-2 500mA</code> across opposite corners; missed U2 onto neighbor U5A.</td>
+          </tr>
+          <tr>
+            <td><strong>Hamburg aerial port</strong><br><span class="mono" style="color:var(--ink-faint)">5500&times;3600 ortho</span></td>
+            <td class="num">1 / 3</td>
+            <td class="num">1 / 3</td>
+            <td class="num">2 / 3<br><span style="color:var(--ink-faint)">1,000–1,051 ms/turn</span></td>
+            <td class="num">1 / 3<br><span style="color:var(--ink-faint)">232–308 ms</span></td>
+            <td>Locks onto <code>EVERGREEN</code> hull (baselines say <code>Maersk</code>), but oblique counting is noisy across all models.</td>
+          </tr>
+          <tr>
+            <td><strong>London transit map</strong><br><span class="mono" style="color:var(--ink-faint)">3840&times;2028 schematic</span></td>
+            <td class="num">2 / 3</td>
+            <td class="num">1 / 3</td>
+            <td class="num">1 / 3<br><span style="color:var(--ink-faint)">1,071–1,074 ms/turn</span></td>
+            <td class="num">1 / 3<br><span style="color:var(--ink-faint)">290–342 ms</span></td>
+            <td><em>Honest limitation:</em> uniform-density abstract maps pull Beam 1 toward Central London's text hub.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  <script>
+    const $ = (id) => document.getElementById(id);
 
-const $ = (id) => document.getElementById(id);
-const setHtml = (id, html) => { const el = $(id); if (el.innerHTML !== html) el.innerHTML = html; };
-const loadImg = (url) => new Promise((res, rej) => {
-  const im = new Image();
-  im.onload = () => res(im);
-  im.onerror = () => rej(new Error(`failed to load ${url}`));
-  im.src = url;
-});
+    let DATA = null;
+    const IMG_CACHE = {};
+    let domain = 'schematic';
+    let turnIdx = 0;
+    let layerKey = '19_20_26';
+    let showHeat = true;
+    let raceRaf = null;
 
-function makeTex(img) {
-  const t = new THREE.CanvasTexture(img);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return t;
-}
-
-// The exact raster the ViT receives in Pass 1: hTok x wTok merged tokens at 28 x 28 px each.
-function makeVitTex(img, hTok, wTok) {
-  const c = document.createElement('canvas');
-  c.width = wTok * TOKEN_PX;
-  c.height = hTok * TOKEN_PX;
-  const cx = c.getContext('2d');
-  cx.imageSmoothingEnabled = true;
-  cx.imageSmoothingQuality = 'high';
-  cx.drawImage(img, 0, 0, c.width, c.height);
-  return makeTex(c);
-}
-
-function gridMax(mat) {
-  let mx = 0;
-  for (const r of mat) for (const v of r) if (v > mx) mx = v;
-  return Math.max(1e-6, mx);
-}
-function gridSnr(mat) {
-  let sum = 0, n = 0;
-  for (const r of mat) for (const v of r) { sum += v; n++; }
-  return gridMax(mat) / Math.max(1e-9, sum / n);
-}
-function normGrid(mat) {
-  const mx = gridMax(mat);
-  return mat.map(r => r.map(v => v / mx));
-}
-const smoothstep = (x) => x * x * (3 - 2 * x);
-
-// ---------- Instanced ViT token deck: one box per real visual token, top face = its own 28 px slice ----------
-class TokenDeck {
-  constructor() { this.mesh = null; this.n = 0; }
-  dispose() {
-    if (!this.mesh) return;
-    scene.remove(this.mesh);
-    this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
-    this.mesh = null;
-  }
-  build(hTok, wTok, aspectHW, tex) {
-    this.dispose();
-    this.H = hTok; this.W = wTok; this.D = DECK_W * aspectHW;
-    const n = hTok * wTok;
-    this.n = n;
-    this.tw = DECK_W / wTok - TILE_GAP;
-    this.td = this.D / hTok - TILE_GAP;
-
-    const geo = new THREE.BoxGeometry(1, TILE_H, 1);
-    const iUv = new Float32Array(n * 4);
-    const iLum = new Float32Array(n);
-    for (let r = 0; r < hTok; r++) for (let c = 0; c < wTok; c++) {
-      const i = r * wTok + c;
-      iUv[i * 4] = c / wTok;
-      iUv[i * 4 + 1] = 1 - (r + 1) / hTok;
-      iUv[i * 4 + 2] = 1 / wTok;
-      iUv[i * 4 + 3] = 1 / hTok;
-      iLum[i] = 1;
+    function loadImage(src) {
+      if (IMG_CACHE[src]) return Promise.resolve(IMG_CACHE[src]);
+      return new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => { IMG_CACHE[src] = im; res(im); };
+        im.onerror = () => rej(new Error('Failed to load ' + src));
+        im.src = src;
+      });
     }
-    geo.setAttribute('iUv', new THREE.InstancedBufferAttribute(iUv, 4));
-    this.lumAttr = new THREE.InstancedBufferAttribute(iLum, 1);
-    this.lumAttr.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('iLum', this.lumAttr);
 
-    const mat = new THREE.MeshBasicMaterial({ map: tex });
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uSide = { value: new THREE.Color(0x14171f) };
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 iUv;\nattribute float iLum;\nvarying float vTop;\nvarying float vLum;')
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = iUv.xy + uv * iUv.zw;\nvTop = step(0.5, normal.y);\nvLum = iLum;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uSide;\nvarying float vTop;\nvarying float vLum;')
-        .replace('#include <map_fragment>',
-          'vec4 sampledDiffuseColor = texture2D( map, vMapUv );\ndiffuseColor.rgb *= mix( uSide, sampledDiffuseColor.rgb * vLum, vTop );');
-    };
-
-    this.mesh = new THREE.InstancedMesh(geo, mat, n);
-    this.mesh.frustumCulled = false;
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(this.mesh);
-
-    this.hCur = new Float32Array(n);
-    this.hTgt = new Float32Array(n);
-    this.lumCur = new Float32Array(n).fill(1);
-    this.lumTgt = new Float32Array(n).fill(1);
-    this.writeAll();
-  }
-  cellCenter(r, c) {
-    return [((c + 0.5) / this.W - 0.5) * DECK_W, ((r + 0.5) / this.H - 0.5) * this.D];
-  }
-  writeAll() {
-    const m = new THREE.Matrix4();
-    for (let r = 0; r < this.H; r++) for (let c = 0; c < this.W; c++) {
-      const i = r * this.W + c;
-      const [cx, cz] = this.cellCenter(r, c);
-      m.makeScale(this.tw, 1, this.td);
-      m.setPosition(cx, TILE_H / 2 + this.hCur[i], cz);
-      this.mesh.setMatrixAt(i, m);
-      this.lumAttr.array[i] = this.lumCur[i];
+    // YlOrRd archival colormap matching the 300-DPI matplotlib figure
+    function ylOrRd(t) {
+      const stops = [
+        [255, 255, 204],
+        [254, 217, 118],
+        [253, 141, 60],
+        [227, 26, 28],
+        [128, 0, 38],
+      ];
+      const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+      const i = Math.min(stops.length - 2, Math.floor(x));
+      const f = x - i;
+      const a = stops[i], b = stops[i + 1];
+      return [
+        Math.round(a[0] + (b[0] - a[0]) * f),
+        Math.round(a[1] + (b[1] - a[1]) * f),
+        Math.round(a[2] + (b[2] - a[2]) * f),
+      ];
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.lumAttr.needsUpdate = true;
-  }
-  update(dt) {
-    if (!this.mesh) return;
-    const k = Math.min(1, dt * SMOOTH);
-    let moved = false;
-    for (let i = 0; i < this.n; i++) {
-      const dh = this.hTgt[i] - this.hCur[i];
-      const dl = this.lumTgt[i] - this.lumCur[i];
-      if (Math.abs(dh) < 1e-4 && Math.abs(dl) < 1e-3) { this.hCur[i] = this.hTgt[i]; this.lumCur[i] = this.lumTgt[i]; continue; }
-      this.hCur[i] += dh * k;
-      this.lumCur[i] += dl * k;
-      moved = true;
+
+    function currentDomain() { return DATA[domain]; }
+    function currentTurn() { return currentDomain().turns[turnIdx]; }
+    function availableLayers() { return Object.keys(currentTurn().layers); }
+
+    function layerMeta(k) {
+      if (k === '2') return { label: '2 (FastV)', cls: 'layer-bad', color: '#c0392b', dashed: true };
+      if (k === '14') return { label: '14 (knee)', cls: 'layer-mid', color: '#b9770e', dashed: true };
+      return { label: '19,20,26 (ours)', cls: 'layer-good', color: '#117a65', dashed: false };
     }
-    if (moved) this.writeAll();
-  }
-}
-const deck = new TokenDeck();
 
-// ---------- Pass-2 plate: raw pixels cropped at 1:1, wipeable between Uniform-512 blur and native crop ----------
-const plateMat = new THREE.ShaderMaterial({
-  transparent: true,
-  side: THREE.DoubleSide,
-  uniforms: {
-    tA: { value: null }, tB: { value: null },
-    wipe: { value: 0 }, opacity: { value: 1 },
-    uvOff: { value: new THREE.Vector2(0, 0) }, uvScale: { value: new THREE.Vector2(1, 1) },
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `
-    uniform sampler2D tA; uniform sampler2D tB;
-    uniform float wipe; uniform float opacity;
-    uniform vec2 uvOff; uniform vec2 uvScale;
-    varying vec2 vUv;
-    void main() {
-      vec2 st = uvOff + vUv * uvScale;
-      vec4 a = texture2D(tA, st);
-      vec4 b = texture2D(tB, st);
-      vec4 c = vUv.x < wipe ? b : a;
-      float edge = smoothstep(0.004, 0.0, abs(vUv.x - wipe)) * step(0.001, wipe) * step(wipe, 0.999);
-      c.rgb = mix(c.rgb, vec3(1.0), edge * 0.9);
-      gl_FragColor = vec4(c.rgb, opacity);
-      #include <colorspace_fragment>
-    }`,
-});
-const plateGeo = new THREE.PlaneGeometry(1, 1);
-plateGeo.rotateX(-Math.PI / 2);
-const plateGroup = new THREE.Group();
-plateGroup.add(new THREE.Mesh(plateGeo, plateMat));
-const plateFrame = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)),
-  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })
-);
-plateGroup.add(plateFrame);
-scene.add(plateGroup);
+    function renderControls() {
+      document.querySelectorAll('[data-domain]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.domain === domain);
+      });
 
-const footMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
-const roiFoot = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)), footMat);
-scene.add(roiFoot);
+      const d = currentDomain();
+      const tc = $('turn-controls');
+      tc.innerHTML = '<span class="ctrl-label">turn</span>';
+      d.turns.forEach((t, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'txt-btn' + (i === turnIdx ? ' active' : '');
+        btn.textContent = t.label.split(' · ')[0].toLowerCase() + ' (' + t.label.split(' · ')[1].toLowerCase() + ')';
+        btn.onclick = () => { turnIdx = i; if (!currentTurn().layers[layerKey]) layerKey = '19_20_26'; updateAll(false); };
+        tc.appendChild(btn);
+      });
 
-const rayGeo = new THREE.BufferGeometry();
-rayGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
-const rayLines = new THREE.LineSegments(rayGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 }));
-scene.add(rayLines);
-
-// ---------- Desktop-only overlays: quadtree cells, ground-truth box, click markers ----------
-const quadGroup = new THREE.Group();
-scene.add(quadGroup);
-const gtBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)),
-  new THREE.LineBasicMaterial({ color: COL_OK, transparent: true, opacity: 0.95 }));
-scene.add(gtBox);
-function makeRing() {
-  const m = new THREE.Mesh(new THREE.RingGeometry(0.075, 0.115, 40).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
-  scene.add(m);
-  return m;
-}
-const clickRing = makeRing();
-const clickDot = new THREE.Mesh(new THREE.CircleGeometry(0.03, 24).rotateX(-Math.PI / 2),
-  new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
-scene.add(clickDot);
-
-// ---------- State ----------
-let DATA = null;
-const ASSETS = {};
-let sceneId = null;            // '8k' | 'bw' | 'du' | 'dt'
-let layerFloat = 0, layerTarget = 0, layerScrubbing = false;
-let deepMix = 0, deepTarget = 0;   // 4K: 0 = L02 map, 1 = L19/20/26 map
-let pass2 = false, pass2Anim = 0;
-let wipeTarget = 0;
-let turn = 0, fastvView = false, quadStart = 0, quadStage = -1;
-let stepIndex = 0;
-let maps8k = [], maps4k = {};
-let fastvKept = null;
-
-function sceneData(id) {
-  if (id === '8k') return DATA.scene_8k;
-  if (id === 'bw') return DATA.street_4k[0];
-  if (id === 'du') return DATA.street_4k[1];
-  return DATA.desktop_3turn;
-}
-function roiNorm(id) {
-  if (id === '8k') return DATA.scene_8k.roi_norm;
-  if (id === 'dt') return DATA.desktop_3turn.turns[turn].ours_zoom_box;
-  const seg = sceneData(id);
-  const [ow, oh] = seg.orig_wh;
-  const [x1, y1, x2, y2] = seg.crop_box_px;
-  return [x1 / ow, y1 / oh, x2 / ow, y2 / oh];
-}
-
-// ---------- Steps: slide-like talk track; every step is also reachable by scrubbing ----------
-function buildSteps() {
-  const s8 = DATA.scene_8k, bw = DATA.street_4k[0], du = DATA.street_4k[1], dt = DATA.desktop_3turn;
-  const [h8, w8] = s8.grid_hw;
-  const snr = s8.layers_28_snr;
-  const keptPct = Math.round(100 * (1 - fastvKept.size / dt.native_tokens));
-  const tm = (ms) => `${ms} ms`;
-  return [
-    { sc: '8k', layer: 0, cap: `Pass 1. Qwen2.5-VL shrinks the ${s8.orig_size[0]}×${s8.orig_size[1]} photo to ${w8 * TOKEN_PX}×${h8 * TOKEN_PX} px. The ViT emits ${w8}×${h8} = ${w8 * h8} visual tokens, one ${TOKEN_PX}×${TOKEN_PX} px tile each.` },
-    { sc: '8k', layer: 2, cap: `Layer 2. Attention over the ${w8 * h8} tokens is nearly flat: peak/mean SNR ${snr[2].toFixed(2)}×. FastV prunes tokens here, before the model knows where to look.` },
-    { sc: '8k', layer: 14, cap: `Layer 14. The map snaps onto the board: SNR ${snr[13].toFixed(2)}× at L13 to ${snr[14].toFixed(2)}× at L14. Tile height is the measured H100 attention times SNR. Nothing is synthetic.` },
-    { sc: '8k', layer: 26, cap: `Layers 19 and 26 peak at ${snr[26].toFixed(2)}×. The region of interest is read straight off this map, and the ${w8 * h8}-token prefix stays cached as KV.` },
-    { sc: '8k', layer: 26, p2: true, wipe: 0, cap: `Pass 2. Crop the raw 8K pixels under the peak at 1:1 and append them to the cached prefix. This blur is all Uniform-512 ever saw. It answered ${s8.pred_u512_text.split(' ')[0]}.` },
-    { sc: '8k', layer: 26, p2: true, wipe: 1, cap: `The same crop at native resolution reads ${s8.pred_ours_text}. ${tm(s8.ours_ms)} end to end, against ${tm(s8.nat3584_ms)} for Capped-3584, which still misread it as ${s8.pred_nat3584_text.split(' ')[0]}.` },
-    { sc: 'bw', stage: 'l2', cap: `4K Times Square, ${bw.deep_map[0].length}×${bw.deep_map.length} = ${bw.prefix_tokens} tokens. At Layer 2 the attention map is blind. FastV would commit to this.` },
-    { sc: 'bw', stage: 'deep', cap: `Layers 19, 20 and 26 lock onto the billboard on the right. The ${bw.prefix_tokens}-token prefix is cached once: ${bw.persistent_kv_mib} MiB of persistent KV.` },
-    { sc: 'bw', stage: 'p2', wipe: 0, cap: `Pass 2 appends ${bw.foveal_tokens} native tokens from that box. Uniform-512 hallucinated "${bw.uniform512_answer}".` },
-    { sc: 'bw', stage: 'p2', wipe: 1, cap: `At 1:1 the model reads "${bw.ours_answer}". Prefill ${tm(bw.ours_prefill_ms)} against ${tm(bw.capped_highres_prefill_ms)} for the capped high-res baseline.` },
-    { sc: 'du', stage: 'l2', cap: `Same street, different question. At Layer 2 nothing stands out; the carved text is ${du.crop_box_px[2] - du.crop_box_px[0]}×${du.crop_box_px[3] - du.crop_box_px[1]} px of raw 4K the overview never resolved.` },
-    { sc: 'du', stage: 'deep', cap: `Deep layers lock onto the stone cross at lower left. Same cached prefix, new region of interest.` },
-    { sc: 'du', stage: 'p2', wipe: 0, cap: `Uniform-512 saw this and answered "${du.uniform512_answer}", a plausible name that is not what is carved.` },
-    { sc: 'du', stage: 'p2', wipe: 1, cap: `The native crop reads "${du.ours_answer}". Prefill ${tm(du.ours_prefill_ms)} against ${tm(du.capped_highres_prefill_ms)}.` },
-    { sc: 'dt', turn: 0, fastv: false, cap: `Turn 1: "${dt.turns[0].instruction}". One global ViT pass over ${dt.grid_hw[1]}×${dt.grid_hw[0]} = ${dt.native_tokens} tokens (${tm(dt.turns[0].global_vit_ms)}), then an adaptive quadtree spends fine tokens only where the target is. Taller tiles are finer. Hit.` },
-    { sc: 'dt', turn: 1, fastv: false, cap: `Turn 2: "${dt.turns[1].instruction}". Global ViT ${tm(dt.turns[1].global_vit_ms)}: the ${dt.native_tokens}-token prefix is reused from cache and only the quadtree re-plans. ${tm(dt.turns[1].ours_ms)}. Hit.` },
-    { sc: 'dt', turn: 2, fastv: false, cap: `Turn 3: "${dt.turns[2].instruction}". ${tm(dt.turns[2].global_vit_ms)} global ViT again, ${tm(dt.turns[2].ours_ms)}. Prefix-KV: ${dt.turns.filter(t => t.ours_hit).length}/3 hits.` },
-    { sc: 'dt', turn: 2, fastv: true, cap: `FastV dropped ${keptPct}% of the visual tokens at Layer 2 of Turn 1 and never gets them back. Dim tiles are gone for the rest of the session: ${dt.turns.filter(t => t.fastv_hit).length}/3 hits.` },
-  ];
-}
-let STEPS = [];
-
-function applyStep(i) {
-  stepIndex = Math.max(0, Math.min(STEPS.length - 1, i));
-  const st = STEPS[stepIndex];
-  layerScrubbing = false;
-  if (st.sc !== sceneId) setScene(st.sc);
-  if (st.sc === '8k') {
-    layerTarget = st.layer;
-    setPass2(!!st.p2);
-  } else if (st.sc === 'dt') {
-    setTurn(st.turn);
-    fastvView = st.fastv;
-    setPass2(!st.fastv);
-    wipeTarget = 1;
-    plateMat.uniforms.wipe.value = 1;
-  } else {
-    setStage(st.stage);
-  }
-  if (st.wipe !== undefined) wipeTarget = st.wipe;
-  $('caption').innerHTML = `<span class="n">${String(stepIndex + 1).padStart(2, '0')} / ${STEPS.length}</span>${st.cap}`;
-  $('count').textContent = `${stepIndex + 1} / ${STEPS.length}`;
-  $('btn-prev').disabled = stepIndex === 0;
-  $('btn-next').disabled = stepIndex === STEPS.length - 1;
-  syncButtons();
-}
-
-function setPass2(on) {
-  pass2 = on;
-  if (!on) wipeTarget = 0;
-}
-function setStage(stage) {
-  deepTarget = stage === 'l2' ? 0 : 1;
-  setPass2(stage === 'p2');
-}
-function currentStage() {
-  if (pass2) return 'p2';
-  return deepTarget < 0.5 ? 'l2' : 'deep';
-}
-function setTurn(t) {
-  if (t === turn && quadStage >= 0) return;
-  turn = t;
-  quadStart = performance.now();
-  quadStage = -1;
-  plateMat.uniforms.tA.value = ASSETS.dt_full;
-  plateMat.uniforms.tB.value = ASSETS.dt_full;
-}
-
-function setScene(id) {
-  sceneId = id;
-  const d = sceneData(id);
-  pass2Anim = 0; deepMix = deepTarget = 0; layerFloat = layerTarget = 0; quadStage = -1;
-  plateMat.uniforms.uvOff.value.set(0, 0);
-  plateMat.uniforms.uvScale.value.set(1, 1);
-
-  if (id === '8k') {
-    const [h, w] = d.grid_hw;
-    deck.build(h, w, d.orig_size[1] / d.orig_size[0], ASSETS.s8k_vit);
-    plateMat.uniforms.tA.value = ASSETS.s8k_u512;
-    plateMat.uniforms.tB.value = ASSETS.s8k_native;
-    $('q-text').innerHTML = `<span class="meta">8K · ${d.orig_size[0]}×${d.orig_size[1]} · ${w}×${h} tokens</span>“${d.question}”`;
-    $('verdict').innerHTML = `
-      <span class="bad">Uniform-512 ${d.u512_ms} ms: <b>${d.pred_u512_text.split(' ')[0]}</b></span>
-      <span class="bad">Capped-3584 ${d.nat3584_ms} ms: <b>${d.pred_nat3584_text.split(' ')[0]}</b></span>
-      <span class="ok">Prefix-KV ${d.ours_ms} ms: <b>${d.pred_ours_text}</b></span>`;
-  } else if (id === 'bw' || id === 'du') {
-    const h = d.deep_map.length, w = d.deep_map[0].length;
-    const [ow, oh] = d.orig_wh;
-    deck.build(h, w, oh / ow, id === 'bw' ? ASSETS.bw_vit : ASSETS.du_vit);
-    plateMat.uniforms.tA.value = id === 'bw' ? ASSETS.bw_u512 : ASSETS.du_u512;
-    plateMat.uniforms.tB.value = id === 'bw' ? ASSETS.bw_native : ASSETS.du_native;
-    $('q-text').innerHTML = `<span class="meta">4K · ${ow}×${oh} · ${w}×${h} tokens · ${d.label}</span>“${d.question}”`;
-    $('verdict').innerHTML = `
-      <span class="bad">Uniform-512: <b>${d.uniform512_answer}</b></span>
-      <span class="ok">Prefix-KV ${d.ours_prefill_ms} vs ${d.capped_highres_prefill_ms} ms: <b>${d.ours_answer}</b></span>`;
-  } else {
-    const [h, w] = d.grid_hw;
-    deck.build(h, w, d.size[1] / d.size[0], ASSETS.dt_vit);
-    $('q-text').innerHTML = `<span class="meta">GUI · ${d.size[0]}×${d.size[1]} · ${w}×${h} = ${d.native_tokens} tokens · 3 turns</span>stateful desktop agent, one screenshot encoded once`;
-    const oursHits = d.turns.filter(t => t.ours_hit).length, fvHits = d.turns.filter(t => t.fastv_hit).length;
-    $('verdict').innerHTML = `
-      <span class="bad">FastV (L2 drop): <b>${fvHits}/3</b></span>
-      <span class="ok">Prefix-KV quadtree: <b>${oursHits}/3</b></span>`;
-  }
-
-  for (const b of document.querySelectorAll('.nav button')) b.classList.toggle('on', b.dataset.scene === id);
-  $('track-8k').classList.toggle('show', id === '8k');
-  $('track-4k').classList.toggle('show', id === 'bw' || id === 'du');
-  $('track-dt').classList.toggle('show', id === 'dt');
-  quadGroup.visible = gtBox.visible = clickRing.visible = clickDot.visible = (id === 'dt');
-  camTween = 1;
-}
-
-function syncButtons() {
-  $('btn-pass2').classList.toggle('on', pass2);
-  for (const b of document.querySelectorAll('#track-4k [data-stage]')) b.classList.toggle('on', b.dataset.stage === currentStage());
-  for (const b of document.querySelectorAll('#track-dt [data-turn]')) b.classList.toggle('on', Number(b.dataset.turn) === turn);
-  $('btn-fastv').classList.toggle('on', fastvView);
-  $('track-wipe').classList.toggle('show', pass2 && sceneId !== 'dt');
-}
-
-// ---------- Per-frame deck targets ----------
-function target8k() {
-  const l0 = Math.floor(Math.min(27, Math.max(0, layerFloat)));
-  const l1 = Math.min(27, l0 + 1);
-  const f = layerFloat - l0;
-  const snrs = DATA.scene_8k.layers_28_snr;
-  const snr = snrs[l0] * (1 - f) + snrs[l1] * f;
-  const gA = maps8k[l0], gB = maps8k[l1];
-  const lift = (snr / SNR_REF) * MAX_LIFT;
-  const ease = smoothstep(pass2Anim);
-  const [x1, y1, x2, y2] = roiNorm('8k');
-  for (let r = 0; r < deck.H; r++) for (let c = 0; c < deck.W; c++) {
-    const i = r * deck.W + c;
-    const v = gA[r][c] * (1 - f) + gB[r][c] * f;
-    deck.hTgt[i] = v * lift * (1 - 0.85 * ease);
-    const nu = (c + 0.5) / deck.W, nv = (r + 0.5) / deck.H;
-    const inBox = nu >= x1 && nu <= x2 && nv >= y1 && nv <= y2;
-    const lum1 = 0.32 + 0.68 * Math.pow(v, 0.7);
-    deck.lumTgt[i] = lum1 * (1 - ease) + (inBox ? 1 : 0.4) * ease;
-  }
-  const lInt = Math.round(layerFloat);
-  setHtml('stat-8k', pass2
-    ? `<b>Pass 2</b> · 1:1 crop appended to cached prefix`
-    : `<b>L${String(lInt).padStart(2, '0')}</b> · SNR ${snrs[lInt].toFixed(2)}× · R@1 ${DATA.phase_curve_512[lInt].toFixed(1)}%`);
-  updateSparkMarker();
-}
-
-function target4k() {
-  const m = maps4k[sceneId];
-  const snr = m.snrL2 * (1 - deepMix) + m.snrDeep * deepMix;
-  const lift = Math.min(1, snr / SNR_REF) * MAX_LIFT;
-  const ease = smoothstep(pass2Anim);
-  const [x1, y1, x2, y2] = roiNorm(sceneId);
-  for (let r = 0; r < deck.H; r++) for (let c = 0; c < deck.W; c++) {
-    const i = r * deck.W + c;
-    const v = m.l2[r][c] * (1 - deepMix) + m.deep[r][c] * deepMix;
-    deck.hTgt[i] = v * lift * (1 - 0.85 * ease);
-    const nu = (c + 0.5) / deck.W, nv = (r + 0.5) / deck.H;
-    const inBox = nu >= x1 && nu <= x2 && nv >= y1 && nv <= y2;
-    const lum1 = 0.32 + 0.68 * Math.pow(v, 0.7);
-    deck.lumTgt[i] = lum1 * (1 - ease) + (inBox ? 1 : 0.4) * ease;
-  }
-  const d = sceneData(sceneId);
-  const stage = currentStage();
-  setHtml('stat-4k', stage === 'l2'
-    ? `<b>L02</b> · SNR ${m.snrL2.toFixed(2)}× · blind`
-    : stage === 'deep' ? `<b>L19 / 20 / 26</b> · SNR ${m.snrDeep.toFixed(2)}× · locked`
-    : `<b>Pass 2</b> · +${d.foveal_tokens} native tokens`);
-}
-
-const QUAD_KEYS = ['coarse', 'mid', 'fine'];
-function targetDesktop() {
-  const dt = DATA.desktop_3turn;
-  const t = dt.turns[turn];
-  const stage = Math.min(2, Math.floor((performance.now() - quadStart) / QUAD_STAGE_MS));
-  if (stage !== quadStage) { quadStage = stage; buildQuadtree(t.meshes[QUAD_KEYS[stage]]); }
-
-  const cells = t.meshes[QUAD_KEYS[stage]];
-  const level = new Uint8Array(deck.n);
-  for (const [r, c, s] of cells) {
-    const lv = s >= 8 ? 0 : s >= 4 ? 1 : s >= 2 ? 2 : 3;
-    for (let rr = r; rr < Math.min(deck.H, r + s); rr++) for (let cc = c; cc < Math.min(deck.W, c + s); cc++) level[rr * deck.W + cc] = lv;
-  }
-  for (let i = 0; i < deck.n; i++) {
-    if (fastvView) {
-      const kept = fastvKept.has(i);
-      deck.hTgt[i] = 0;
-      deck.lumTgt[i] = kept ? 1 : 0.1;
-    } else {
-      deck.hTgt[i] = QUAD_LEVEL_H[level[i]];
-      deck.lumTgt[i] = 0.55 + 0.15 * level[i];
+      const lc = $('layer-controls');
+      lc.innerHTML = '<span class="ctrl-label">--attn-layer</span>';
+      availableLayers().forEach((lk) => {
+        const m = layerMeta(lk);
+        const btn = document.createElement('button');
+        btn.className = 'txt-btn mono-btn ' + m.cls + (lk === layerKey ? ' active' : '');
+        btn.textContent = m.label;
+        btn.onclick = () => { layerKey = lk; updateAll(false); };
+        lc.appendChild(btn);
+      });
     }
-  }
-  quadGroup.visible = !fastvView;
 
-  const [gx1, gy1, gx2, gy2] = t.gt_bbox;
-  gtBox.scale.set((gx2 - gx1) * DECK_W, 1, (gy2 - gy1) * deck.D);
-  gtBox.position.set(((gx1 + gx2) / 2 - 0.5) * DECK_W, TILE_H + 0.02, ((gy1 + gy2) / 2 - 0.5) * deck.D);
+    async function drawScene() {
+      const d = currentDomain();
+      const t = currentTurn();
+      const L = t.layers[layerKey];
+      const meta = layerMeta(layerKey);
+      const im = await loadImage(d.image);
 
-  const click = fastvView ? t.fastv_click : t.ours_click;
-  const hit = fastvView ? t.fastv_hit : t.ours_hit;
-  const cy = fastvView ? TILE_H + 0.03 : TILE_H + QUAD_LEVEL_H[3] + 0.03;
-  clickRing.position.set((click[0] - 0.5) * DECK_W, cy, (click[1] - 0.5) * deck.D);
-  clickDot.position.copy(clickRing.position);
-  clickRing.material.color.setHex(hit ? COL_OK : COL_BAD);
-  clickDot.material.color.setHex(hit ? COL_OK : COL_BAD);
+      $('viewer-wrap').classList.toggle('dark-img', domain === 'workstation');
 
-  const [zx1, zy1, zx2, zy2] = t.ours_zoom_box;
-  plateMat.uniforms.uvOff.value.set(zx1, 1 - zy2);
-  plateMat.uniforms.uvScale.value.set(zx2 - zx1, zy2 - zy1);
+      const canvas = $('scene-canvas');
+      const cw = 1280;
+      const ch = Math.round(cw * (im.naturalHeight / im.naturalWidth));
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(im, 0, 0, cw, ch);
 
-  setHtml('stat-dt', fastvView
-    ? `<b>FastV</b> · ${fastvKept.size}/${dt.native_tokens} tokens kept since L2 · ${hit ? 'hit' : 'miss'}`
-    : `<b>Turn ${turn + 1}</b> · global ViT ${t.global_vit_ms} ms · ${t.ours_ms} ms · ${hit ? 'hit' : 'miss'}`);
-}
+      if (showHeat && L.map) {
+        const hm = L.map;
+        const gh = hm.length, gw = hm[0].length;
+        const off = document.createElement('canvas');
+        off.width = gw;
+        off.height = gh;
+        const octx = off.getContext('2d');
+        const imgData = octx.createImageData(gw, gh);
+        for (let r = 0; r < gh; r++) {
+          for (let c = 0; c < gw; c++) {
+            const v = Math.pow(Math.max(0, Math.min(1, hm[r][c])), 1.35);
+            const [R, G, B] = ylOrRd(v);
+            const idx = (r * gw + c) * 4;
+            imgData.data[idx] = R;
+            imgData.data[idx + 1] = G;
+            imgData.data[idx + 2] = B;
+            imgData.data[idx + 3] = Math.round(255 * 0.72 * v);
+          }
+        }
+        octx.putImageData(imgData, 0, 0);
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(off, 0, 0, cw, ch);
+        ctx.restore();
+      }
 
-let quadLines = null;
-function buildQuadtree(cells) {
-  if (quadLines) { quadGroup.remove(quadLines); quadLines.geometry.dispose(); }
-  const pos = new Float32Array(cells.length * 8 * 3);
-  let k = 0;
-  const put = (x, y, z) => { pos[k++] = x; pos[k++] = y; pos[k++] = z; };
-  for (const [r, c, s] of cells) {
-    const lv = s >= 8 ? 0 : s >= 4 ? 1 : s >= 2 ? 2 : 3;
-    const y = TILE_H + QUAD_LEVEL_H[lv] + 0.012;
-    const x1 = (c / deck.W - 0.5) * DECK_W + TILE_GAP / 2, x2 = ((c + s) / deck.W - 0.5) * DECK_W - TILE_GAP / 2;
-    const z1 = (r / deck.H - 0.5) * deck.D + TILE_GAP / 2, z2 = ((r + s) / deck.H - 0.5) * deck.D - TILE_GAP / 2;
-    put(x1, y, z1); put(x2, y, z1); put(x2, y, z1); put(x2, y, z2);
-    put(x2, y, z2); put(x1, y, z2); put(x1, y, z2); put(x1, y, z1);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  quadLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
-  quadGroup.add(quadLines);
-}
+      // Draw selected crop box
+      const [ow, oh] = d.size;
+      const [x1, y1, x2, y2] = L.box;
+      const sx = cw / ow, sy = ch / oh;
+      ctx.save();
+      ctx.strokeStyle = meta.color;
+      ctx.lineWidth = 3.5;
+      if (meta.dashed) ctx.setLineDash([10, 6]);
+      ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
+      ctx.setLineDash([]);
+      const lbl = `--attn-layer ${layerKey.replaceAll('_', ',')}  [${x1}, ${y1}, ${x2}, ${y2}]`;
+      ctx.font = '600 16px ui-monospace, Menlo, Consolas, monospace';
+      const tw = ctx.measureText(lbl).width + 14;
+      const ly = y1 * sy > 28 ? y1 * sy - 24 : y1 * sy + 4;
+      const lx = Math.min(cw - tw - 4, Math.max(4, x1 * sx));
+      ctx.fillStyle = meta.color;
+      ctx.fillRect(lx, ly, tw, 22);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(lbl, lx + 7, ly + 16);
+      ctx.restore();
+    }
 
-// ---------- Plate, footprint, rays, labels ----------
-const cornerSigns = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-const tmpV = new THREE.Vector3();
-function updatePlate() {
-  const ease = smoothstep(pass2Anim);
-  const [x1, y1, x2, y2] = roiNorm(sceneId);
-  const fw = (x2 - x1) * DECK_W, fd = (y2 - y1) * deck.D;
-  const cx = ((x1 + x2) / 2 - 0.5) * DECK_W, cz = ((y1 + y2) / 2 - 0.5) * deck.D;
+    function buildTerminalLines() {
+      const d = currentDomain();
+      const t = currentTurn();
+      const L = t.layers[layerKey];
+      const layerArg = layerKey.replaceAll('_', ',');
+      const vitLine = t.global_vit_ms === 0
+        ? `global_vit=0.0 ms (prefix KV cache hit, ${d.prefix_tokens} tok / ${d.prefix_kv_mib} MiB)`
+        : `global_vit=${t.global_vit_ms.toFixed(1)} ms (initial encode, ${d.prefix_tokens} tok / ${d.prefix_kv_mib} MiB)`;
+      const ansCls = L.hit ? 't-ok' : 't-bad';
+      const verdict = L.hit ? 'EXACT' : 'WRONG / HALLUCINATION';
+      const imgFile = domain === 'schematic' ? 'arduino_uno_4k.png' : 'vscode_4k.png';
+      return [
+        { cls: 't-cmd', text: `$ python scripts/live_cli.py ${imgFile} --mode prefix-kv --attn-layers ${layerArg}` },
+        { cls: 't-dim', text: `image=${imgFile} (${d.size[0]}x${d.size[1]})  grid=${d.grid_hw[1]}x${d.grid_hw[0]}=${d.prefix_tokens} tok` },
+        { cls: '', text: `${vitLine}` },
+        { cls: 't-dim', text: `------------------------------------------------------------` },
+        { cls: '', text: `turn ${turnIdx + 1} > ${t.question}` },
+        { cls: '', text: `crop_box=${JSON.stringify(L.box)}  prefill=${L.prefill_ms.toFixed(1)} ms` },
+        { cls: ansCls, text: `answer: ${L.answer}   [${verdict}]` },
+        { cls: 't-dim', text: `ground_truth: ${t.gt}` },
+        { cls: 't-dim', text: `` },
+        { cls: 't-cmd', text: `$ # baselines on the exact same H100 turn:` },
+        { cls: 't-dim', text: `highres-3584 (${t.highres_tokens} tok re-encoded): ${t.highres_ms.toFixed(1)} ms prefill -> ${t.highres_answer}` },
+        { cls: 't-dim', text: `uniform-512  (downsampled): ${t.u512_ms.toFixed(1)} ms prefill -> ${t.u512_answer}` },
+        { cls: 't-dim', text: `fastv-l2     (80% dropped at L2): -> ${t.fastv_answer}` },
+      ];
+    }
 
-  const showFoot = sceneId === '8k' ? (layerFloat >= 13.5 || pass2)
-    : sceneId === 'dt' ? !fastvView : (deepMix > 0.5 || pass2);
-  roiFoot.visible = showFoot;
-  roiFoot.scale.set(fw, 1, fd);
-  roiFoot.position.set(cx, TILE_H + 0.02, cz);
+    function renderStaticTerminal() {
+      if (raceRaf) { cancelAnimationFrame(raceRaf); raceRaf = null; }
+      const t = currentTurn();
+      const L = t.layers[layerKey];
+      const maxMs = Math.max(t.highres_ms, L.prefill_ms, 100);
+      $('bar-hr').style.width = ((t.highres_ms / maxMs) * 100).toFixed(1) + '%';
+      $('bar-ours').style.width = ((L.prefill_ms / maxMs) * 100).toFixed(1) + '%';
+      $('bar-hr-ms').textContent = `${t.highres_ms.toFixed(1)} ms`;
+      $('bar-ours-ms').textContent = `${L.prefill_ms.toFixed(1)} ms`;
+      $('bar-hr-sub').textContent = `${t.highres_tokens.toLocaleString()} visual tokens re-encoded from scratch`;
+      $('bar-ours-sub').textContent = t.global_vit_ms === 0
+        ? `0.0 ms global ViT (cached prefix) + 1:1 foveal crop`
+        : `initial ${t.global_vit_ms.toFixed(1)} ms prefix cache + 1:1 foveal crop`;
+      const ratio = t.highres_ms / Math.max(1, L.prefill_ms);
+      $('race-speedup').textContent = `${ratio.toFixed(1)}x faster prefill`;
 
-  plateGroup.visible = ease > 0.01;
-  rayLines.visible = ease > 0.03;
-  $('lbl-p2').hidden = ease < 0.5;
-  if (!plateGroup.visible) return;
+      const lines = buildTerminalLines();
+      $('term-out').innerHTML = lines.map((ln) => `<span class="${ln.cls}">${esc(ln.text)}</span>`).join('\n');
+    }
 
-  const mag = 1 + (PLATE_MAG - 1) * ease;
-  plateGroup.position.set(cx, TILE_H + 0.05 + PLATE_LIFT * ease, cz);
-  plateGroup.scale.set(fw * mag, 1, fd * mag);
-  plateGroup.rotation.x = PLATE_TILT * ease;
-  plateMat.uniforms.opacity.value = Math.min(1, ease * 1.5);
-  plateGroup.updateMatrixWorld();
+    function runLiveRace() {
+      if (raceRaf) cancelAnimationFrame(raceRaf);
+      const t = currentTurn();
+      const L = t.layers[layerKey];
+      const hrMs = t.highres_ms;
+      const oursMs = L.prefill_ms;
+      const totalMs = Math.max(hrMs, oursMs) + 120;
+      const lines = buildTerminalLines();
 
-  const dp = rayGeo.attributes.position.array;
-  for (let k = 0; k < 4; k++) {
-    const [sx, sz] = cornerSigns[k];
-    tmpV.set(sx * 0.5, 0, sz * 0.5).applyMatrix4(plateGroup.matrixWorld);
-    const b = k * 6;
-    dp[b] = cx + sx * fw / 2; dp[b + 1] = TILE_H + 0.02; dp[b + 2] = cz + sz * fd / 2;
-    dp[b + 3] = tmpV.x; dp[b + 4] = tmpV.y; dp[b + 5] = tmpV.z;
-  }
-  rayGeo.attributes.position.needsUpdate = true;
-}
+      $('bar-hr').style.width = '0%';
+      $('bar-ours').style.width = '0%';
+      $('term-out').innerHTML = lines.slice(0, 5).map((ln) => `<span class="${ln.cls}">${esc(ln.text)}</span>`).join('\n')
+        + `\n<span class="t-dim">running on H100 timeline...</span>`;
 
-function placeLabel(el, x, y, z, alignLeft = false) {
-  tmpV.set(x, y, z).project(camera);
-  if (tmpV.z > 1) { el.style.opacity = '0'; return; }
-  el.style.opacity = '1';
-  const tx = alignLeft ? '0%' : '-50%';
-  el.style.transform = `translate(${((tmpV.x + 1) / 2 * window.innerWidth).toFixed(1)}px, ${((1 - tmpV.y) / 2 * window.innerHeight).toFixed(1)}px) translate(${tx}, -100%)`;
-}
-function updateLabels() {
-  const d = sceneData(sceneId);
-  const p1 = $('lbl-p1'), p2 = $('lbl-p2');
-  p1.hidden = pass2Anim > 0.35;
-  if (sceneId === 'dt') {
-    const t = d.turns[turn];
-    p1.textContent = fastvView
-      ? `FASTV · ${fastvKept.size} OF ${d.native_tokens} TOKENS KEPT SINCE L2`
-      : `GLOBAL VIT · ${deck.W}×${deck.H} TOKENS · ${t.global_vit_ms} MS${turn > 0 ? ' · CACHED' : ''}`;
-    p2.textContent = `QUADTREE ZOOM · TURN ${turn + 1}`;
-  } else {
-    p1.textContent = `PASS 1 · ${deck.W}×${deck.H} TOKENS · ${TOKEN_PX} PX EACH`;
-    p2.textContent = sceneId === '8k' ? 'PASS 2 · RAW 8K CROP · 1:1' : `PASS 2 · +${d.foveal_tokens} NATIVE TOKENS · 1:1`;
-  }
-  placeLabel(p1, -DECK_W / 2, TILE_H + 0.14, -deck.D / 2 - 0.34, true);
-  if (!p2.hidden) {
-    tmpV.set(0, 0, -0.5).applyMatrix4(plateGroup.matrixWorld);
-    placeLabel(p2, tmpV.x, tmpV.y + 0.22, tmpV.z, false);
-  }
-}
+      const t0 = performance.now();
+      let oursDone = false;
+      function tick(now) {
+        const el = now - t0;
+        const pHr = Math.min(1, el / hrMs);
+        const pOurs = Math.min(1, el / oursMs);
+        $('bar-hr').style.width = (pHr * 100).toFixed(1) + '%';
+        $('bar-ours').style.width = (pOurs * (oursMs / hrMs) * 100).toFixed(1) + '%';
+        $('bar-hr-ms').textContent = `${Math.min(el, hrMs).toFixed(0)} / ${hrMs.toFixed(1)} ms`;
+        $('bar-ours-ms').textContent = `${Math.min(el, oursMs).toFixed(0)} / ${oursMs.toFixed(1)} ms`;
 
-// ---------- Sparkline on the 28-layer scrubber: phase_curve_512 R@1 plus the L14 snap ----------
-function buildSpark() {
-  const rec = DATA.phase_curve_512;
-  const pts = rec.map((v, i) => `${(i / 27 * 270).toFixed(1)},${(28 - v / 70 * 24).toFixed(1)}`).join(' ');
-  const x14 = (14 / 27 * 270).toFixed(1);
-  $('spark').innerHTML = `
-    <polyline points="${pts}" fill="none" stroke="rgba(159,176,195,.55)" stroke-width="1" vector-effect="non-scaling-stroke"/>
-    <line x1="${x14}" y1="2" x2="${x14}" y2="28" stroke="rgba(255,255,255,.35)" stroke-width="1" vector-effect="non-scaling-stroke"/>
-    <circle id="spark-dot" cx="0" cy="28" r="2.2" fill="#fff"/>`;
-}
-function updateSparkMarker() {
-  const dot = $('spark-dot');
-  if (!dot) return;
-  const l = Math.round(layerFloat);
-  dot.setAttribute('cx', (layerFloat / 27 * 270).toFixed(1));
-  dot.setAttribute('cy', (28 - DATA.phase_curve_512[l] / 70 * 24).toFixed(1));
-}
+        if (!oursDone && el >= oursMs) {
+          oursDone = true;
+          $('term-out').innerHTML = lines.slice(0, 8).map((ln) => `<span class="${ln.cls}">${esc(ln.text)}</span>`).join('\n')
+            + `\n<span class="t-dim">\nwaiting for HighRes-3584 prefill (${(hrMs - oursMs).toFixed(0)} ms remaining)...</span>`;
+        }
+        if (el < totalMs) {
+          raceRaf = requestAnimationFrame(tick);
+        } else {
+          raceRaf = null;
+          renderStaticTerminal();
+        }
+      }
+      raceRaf = requestAnimationFrame(tick);
+    }
 
-// ---------- Input ----------
-const sl = $('sl');
-sl.addEventListener('input', () => {
-  layerScrubbing = true;
-  layerFloat = layerTarget = Number(sl.value);
-  if (pass2) { setPass2(false); syncButtons(); }
-});
-$('btn-pass2').onclick = () => {
-  setPass2(!pass2);
-  if (pass2) { layerScrubbing = false; layerTarget = 26; wipeTarget = 1; }
-  syncButtons();
-};
-$('wipe').addEventListener('input', () => { wipeTarget = Number($('wipe').value); plateMat.uniforms.wipe.value = wipeTarget; });
-for (const b of document.querySelectorAll('#track-4k [data-stage]')) b.onclick = () => { setStage(b.dataset.stage); if (pass2) wipeTarget = 1; syncButtons(); };
-for (const b of document.querySelectorAll('#track-dt [data-turn]')) b.onclick = () => { setTurn(Number(b.dataset.turn)); syncButtons(); };
-$('btn-fastv').onclick = () => { fastvView = !fastvView; setPass2(!fastvView); syncButtons(); };
-for (const b of document.querySelectorAll('.nav button')) b.onclick = () => applyStep(STEPS.findIndex(s => s.sc === b.dataset.scene));
-$('btn-prev').onclick = () => applyStep(stepIndex - 1);
-$('btn-next').onclick = () => applyStep(stepIndex + 1);
+    function esc(s) {
+      return s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    }
 
-window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' || e.code === 'ArrowRight' || e.code === 'PageDown') { e.preventDefault(); applyStep(stepIndex + 1); }
-  else if (e.code === 'ArrowLeft' || e.code === 'PageUp') { e.preventDefault(); applyStep(stepIndex - 1); }
-  else if (e.code === 'Home') { applyStep(0); }
-  else if (e.key >= '1' && e.key <= '4') { applyStep(STEPS.findIndex(s => s.sc === ['8k', 'bw', 'du', 'dt'][Number(e.key) - 1])); }
-});
+    function updateAll(startRace = false) {
+      renderControls();
+      const d = currentDomain();
+      const t = currentTurn();
+      const L = t.layers[layerKey];
 
-// ---------- Frame loop ----------
-let lastT = performance.now();
-function animate(now) {
-  requestAnimationFrame(animate);
-  const dt = Math.min(0.05, (now - lastT) / 1000);
-  lastT = now;
+      $('prompt-q').textContent = `“${t.question}”`;
+      $('prompt-meta').textContent = `prefix cached once: ${d.prefix_tokens} tok (${d.prefix_kv_mib} MiB) · global ViT this turn: ${t.global_vit_ms.toFixed(1)} ms`;
+      $('viewer-caption').textContent = `${d.title} · ${d.size[0]}×${d.size[1]} · ground truth: ${t.gt}`;
 
-  if (sceneId === '8k' && !layerScrubbing && layerFloat !== layerTarget) {
-    const step = LAYER_SPEED * dt;
-    layerFloat = Math.abs(layerTarget - layerFloat) <= step ? layerTarget : layerFloat + Math.sign(layerTarget - layerFloat) * step;
-    sl.value = String(layerFloat);
-  }
-  deepMix += (deepTarget - deepMix) * Math.min(1, dt * 6);
-  if (Math.abs(deepTarget - deepMix) < 0.002) deepMix = deepTarget;
-  const p2t = pass2 ? 1 : 0;
-  pass2Anim += (p2t - pass2Anim) * Math.min(1, dt * 5.5);
-  if (Math.abs(p2t - pass2Anim) < 0.002) pass2Anim = p2t;
-  const w = plateMat.uniforms.wipe.value;
-  const wn = w + (wipeTarget - w) * Math.min(1, dt * 4);
-  plateMat.uniforms.wipe.value = Math.abs(wipeTarget - wn) < 0.002 ? wipeTarget : wn;
-  $('wipe').value = String(plateMat.uniforms.wipe.value);
+      $('img-u512').src = t.u512_crop;
+      $('u512-ms').textContent = `${t.u512_ms.toFixed(1)} ms`;
+      const u512Ok = t.u512_answer.toLowerCase().includes(t.gt.split(',')[0].toLowerCase().slice(0, 8));
+      $('ans-u512').innerHTML = `output: <strong class="${u512Ok ? 'tag-ok' : 'tag-bad'}">${esc(t.u512_answer)}</strong>`;
 
-  if (camTween > 0) {
-    camTween = Math.max(0, camTween - dt / 0.9);
-    const k = Math.min(1, dt * 4);
-    camera.position.lerp(CAM_POS, k);
-    controls.target.lerp(CAM_TGT, k);
-  }
+      $('img-ours').src = L.crop;
+      $('ours-crop-title').textContent = `--attn-layer ${layerKey.replaceAll('_', ',')} crop`;
+      $('ours-ms').textContent = `${L.prefill_ms.toFixed(1)} ms`;
+      $('ans-ours').innerHTML = `output: <strong class="${L.hit ? 'tag-ok' : 'tag-bad'}">${esc(L.answer)}</strong>`;
 
-  if (sceneId === '8k') target8k();
-  else if (sceneId === 'dt') targetDesktop();
-  else target4k();
-  deck.update(dt);
-  updatePlate();
-  updateLabels();
+      $('layer-note').textContent = L.note;
 
-  controls.update();
-  renderer.render(scene, camera);
-}
+      drawScene();
+      if (startRace) runLiveRace();
+      else renderStaticTerminal();
+    }
 
-async function init() {
-  DATA = await fetch('data.json').then(r => r.json());
-  maps8k = DATA.scene_8k.layers_28_maps;
-  for (const [id, seg] of [['bw', DATA.street_4k[0]], ['du', DATA.street_4k[1]]]) {
-    maps4k[id] = { l2: normGrid(seg.l2_map), deep: normGrid(seg.deep_map), snrL2: gridSnr(seg.l2_map), snrDeep: gridSnr(seg.deep_map) };
-  }
-  fastvKept = new Set(DATA.desktop_3turn.fastv_t1_kept);
+    document.querySelectorAll('[data-domain]').forEach((b) => {
+      b.addEventListener('click', () => {
+        domain = b.dataset.domain;
+        turnIdx = 0;
+        layerKey = '19_20_26';
+        updateAll(false);
+      });
+    });
 
-  const names = ['s8k_overview', 's8k_native_roi', 's8k_u512_roi', 'ts_broadway_4k', 'ts_broadway_crop_native', 'ts_broadway_crop_u512',
-    'ts_duffy_4k', 'ts_duffy_crop_native', 'ts_duffy_crop_u512', 'desktop_full'];
-  const imgs = await Promise.all(names.map(n => loadImg(`assets/${n}.webp`)));
-  const im = Object.fromEntries(names.map((n, i) => [n, imgs[i]]));
+    $('btn-heat').addEventListener('click', () => {
+      showHeat = !showHeat;
+      $('btn-heat').textContent = `heatmap: ${showHeat ? 'on' : 'off'}`;
+      $('btn-heat').classList.toggle('active', showHeat);
+      drawScene();
+    });
 
-  const [h8, w8] = DATA.scene_8k.grid_hw;
-  const h4 = DATA.street_4k[0].deep_map.length, w4 = DATA.street_4k[0].deep_map[0].length;
-  const [hd, wd] = DATA.desktop_3turn.grid_hw;
-  ASSETS.s8k_vit = makeVitTex(im.s8k_overview, h8, w8);
-  ASSETS.s8k_native = makeTex(im.s8k_native_roi);
-  ASSETS.s8k_u512 = makeTex(im.s8k_u512_roi);
-  ASSETS.bw_vit = makeVitTex(im.ts_broadway_4k, h4, w4);
-  ASSETS.bw_native = makeTex(im.ts_broadway_crop_native);
-  ASSETS.bw_u512 = makeTex(im.ts_broadway_crop_u512);
-  ASSETS.du_vit = makeVitTex(im.ts_duffy_4k, h4, w4);
-  ASSETS.du_native = makeTex(im.ts_duffy_crop_native);
-  ASSETS.du_u512 = makeTex(im.ts_duffy_crop_u512);
-  ASSETS.dt_vit = makeVitTex(im.desktop_full, hd, wd);
-  ASSETS.dt_full = makeTex(im.desktop_full);
+    $('btn-race').addEventListener('click', () => runLiveRace());
 
-  STEPS = buildSteps();
-  buildSpark();
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        turnIdx = (turnIdx + 1) % currentDomain().turns.length;
+        if (!currentTurn().layers[layerKey]) layerKey = '19_20_26';
+        updateAll(false);
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        turnIdx = (turnIdx - 1 + currentDomain().turns.length) % currentDomain().turns.length;
+        if (!currentTurn().layers[layerKey]) layerKey = '19_20_26';
+        updateAll(false);
+      } else if (e.key.toLowerCase() === 'l') {
+        const ks = availableLayers();
+        layerKey = ks[(ks.indexOf(layerKey) + 1) % ks.length];
+        updateAll(false);
+      } else if (e.code === 'Space' || e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        runLiveRace();
+      }
+    });
 
-  const qp = new URLSearchParams(window.location.search);
-  const want = qp.get('scene');
-  let start = want ? STEPS.findIndex(s => s.sc === want) : 0;
-  if (qp.get('step')) start = Number(qp.get('step')) - 1;
-  $('load').remove();
-  applyStep(Math.max(0, start));
-  layerFloat = layerTarget;
-  sl.value = String(layerFloat);
-  deepMix = deepTarget;
-  camera.position.copy(CAM_POS);
-  controls.target.copy(CAM_TGT);
-  camTween = 0;
-  requestAnimationFrame(animate);
-}
-init().catch((err) => { $('load').textContent = err.message; });
-</script>
+    fetch('demo_data.json')
+      .then((r) => r.json())
+      .then((j) => {
+        DATA = j;
+        // Start on Turn 2 (F1 USB fuse) so the 0.0 ms KV cache hit + L2 vs L14 vs L26 punchline is immediately visible!
+        turnIdx = 1;
+        layerKey = '19_20_26';
+        updateAll(false);
+      })
+      .catch((err) => {
+        $('term-out').textContent = 'Error loading demo_data.json: ' + err.message;
+      });
+  </script>
 </body>
 </html>
