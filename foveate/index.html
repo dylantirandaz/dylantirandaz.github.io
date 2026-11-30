@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Layer-14 Spatial Grounding · Qwen2.5-VL-7B</title>
+<title>Prefix-KV Foveation · Qwen2.5-VL-7B Token Mechanics</title>
 <script type="importmap">
 { "imports": { "three": "../earth/three.module.js", "three/addons/": "../earth/addons/" } }
 </script>
@@ -11,7 +11,7 @@
   * { box-sizing: border-box; }
   html, body {
     margin: 0; height: 100%; overflow: hidden;
-    background: #0a0a0b; color: #ededed;
+    background: #09090b; color: #f4f4f5;
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
     -webkit-user-select: none; user-select: none;
@@ -19,81 +19,82 @@
   #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; }
   #gl:active { cursor: grabbing; }
 
-  /* Ultra-minimal floating typography — zero boxes, zero sidebars, zero pills */
   .top {
     position: fixed; top: 22px; left: 28px; right: 28px; z-index: 5;
     display: flex; justify-content: space-between; align-items: baseline; gap: 20px;
     pointer-events: none;
   }
   .q {
-    font-size: clamp(13px, 1.35vw, 16px); font-weight: 450; color: #f4f4f5;
-    letter-spacing: -0.01em; max-width: 720px;
+    font-size: clamp(13px, 1.3vw, 15.5px); font-weight: 450; color: #f4f4f5;
+    letter-spacing: -0.01em; max-width: 740px;
   }
-  .q span { color: #71717a; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; margin-right: 10px; }
+  .q .meta {
+    color: #71717a; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11.5px; margin-right: 10px;
+  }
   .nav {
     display: flex; gap: 18px; pointer-events: auto;
     font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
   }
   .nav a, .nav button {
     background: none; border: 0; padding: 0; color: #71717a; text-decoration: none;
-    cursor: pointer; font: inherit; transition: color .15s;
+    cursor: pointer; font: inherit; transition: color .14s;
   }
   .nav a:hover, .nav button:hover, .nav button.on { color: #f4f4f5; }
   .nav button.on { text-decoration: underline; text-underline-offset: 5px; }
 
-  /* Single clean bottom timeline track — literally 1 row */
   .bottom {
     position: fixed; left: 28px; right: 28px; bottom: 22px; z-index: 6;
     display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 18px;
-    padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.11);
+    padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.10);
     font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
   }
   .track {
-    display: flex; align-items: center; gap: 14px; flex: 1 1 360px; max-width: 560px;
+    display: flex; align-items: center; gap: 12px; flex: 1 1 420px; max-width: 650px;
   }
-  .play {
+  .ctrl {
     background: none; border: 1px solid rgba(255, 255, 255, 0.22); color: #f4f4f5;
     font: inherit; padding: 4px 11px; border-radius: 3px; cursor: pointer;
-    transition: border-color .15s, background .15s;
+    white-space: nowrap; transition: border-color .14s, background .14s, color .14s;
   }
-  .play:hover { border-color: #fff; background: rgba(255, 255, 255, 0.06); }
+  .ctrl:hover { border-color: #fff; background: rgba(255, 255, 255, 0.06); }
+  .ctrl.on { border-color: #fff; background: rgba(255, 255, 255, 0.12); color: #fff; }
+
+  .slider-box { position: relative; flex: 1; display: flex; align-items: center; min-width: 150px; }
   input[type="range"] {
-    flex: 1; appearance: none; height: 2px; background: rgba(255, 255, 255, 0.22);
+    width: 100%; appearance: none; height: 2px; background: rgba(255, 255, 255, 0.20);
     outline: none; cursor: pointer;
   }
   input[type="range"]::-webkit-slider-thumb {
-    appearance: none; width: 12px; height: 12px; border-radius: 50%;
+    appearance: none; width: 11px; height: 11px; border-radius: 50%;
     background: #ffffff; cursor: pointer;
   }
-  .layer-stat { min-width: 190px; font-variant-numeric: tabular-nums; color: #a1a1aa; }
-  .layer-stat b { color: #ffffff; font-weight: 600; }
+  .tick {
+    position: absolute; top: -6px; width: 1px; height: 14px; pointer-events: none;
+  }
+  .tick-lbl {
+    position: absolute; top: -20px; transform: translateX(-50%);
+    font-size: 9.5px; pointer-events: none; white-space: nowrap;
+  }
+
+  .stat { white-space: nowrap; font-variant-numeric: tabular-nums; color: #a1a1aa; }
+  .stat b { color: #ffffff; font-weight: 600; }
 
   .verdict {
-    display: flex; gap: 22px; align-items: baseline; font-variant-numeric: tabular-nums;
+    display: flex; gap: 20px; align-items: baseline; font-variant-numeric: tabular-nums;
     font-size: 12px; color: #a1a1aa;
   }
   .verdict b { font-weight: 600; }
-  .v-bad b { color: #f87171; }
-  .v-ok b { color: #4ade80; }
-
-  /* Subtle 2D tick strip directly under the range input marking Layer 14 */
-  .slider-box { position: relative; flex: 1; display: flex; align-items: center; }
-  .l14-tick {
-    position: absolute; left: 51.85%; top: -7px; width: 1px; height: 16px;
-    background: #f59e0b; pointer-events: none;
-  }
-  .l14-lbl {
-    position: absolute; left: 51.85%; top: -21px; transform: translateX(-50%);
-    font-size: 9.5px; color: #f59e0b; pointer-events: none; white-space: nowrap;
-  }
+  .bad b { color: #f87171; }
+  .ok b { color: #4ade80; }
 
   #load {
-    position: fixed; inset: 0; z-index: 20; background: #0a0a0b;
+    position: fixed; inset: 0; z-index: 20; background: #09090b;
     display: flex; align-items: center; justify-content: center;
     font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #71717a;
   }
 
-  @media (max-width: 760px) {
+  @media (max-width: 820px) {
     .top { top: 14px; left: 16px; right: 16px; flex-direction: column; gap: 8px; }
     .bottom { left: 16px; right: 16px; bottom: 14px; gap: 10px; }
     .verdict { gap: 12px; font-size: 11px; }
@@ -101,14 +102,14 @@
 </style>
 </head>
 <body>
-<div id="load">loading…</div>
+<div id="load">loading H100 token tensors…</div>
 <canvas id="gl"></canvas>
 
 <div class="top">
   <div class="q" id="q-text"></div>
   <div class="nav">
-    <button class="on" id="sc-8k">8K Scene (28 layers)</button>
-    <button id="sc-4k">4K Times Square</button>
+    <button class="on" id="sc-8k">8K Scene (280 tokens)</button>
+    <button id="sc-4k">4K Times Square (252 tokens)</button>
     <a href="https://github.com/dylantirandaz/self-foveating-vlm" target="_blank" rel="noopener">code</a>
     <a href="../">home</a>
   </div>
@@ -116,19 +117,23 @@
 
 <div class="bottom">
   <div class="track" id="track-8k">
-    <button class="play" id="btn-play">Play</button>
+    <button class="ctrl" id="btn-play">Play</button>
     <div class="slider-box">
-      <div class="l14-lbl">l=14</div>
-      <div class="l14-tick"></div>
+      <div class="tick-lbl" style="left:51.85%; color:#f59e0b;">l=14</div>
+      <div class="tick" style="left:51.85%; background:#f59e0b;"></div>
       <input id="sl" type="range" min="0" max="27" step="0.05" value="2">
     </div>
-    <div class="layer-stat" id="l-stat"></div>
+    <button class="ctrl" id="btn-pass2">Pass 2: Crop 1:1</button>
+    <div class="stat" id="l-stat"></div>
   </div>
-  <div class="track" id="track-4k" style="display:none; gap:10px;">
-    <button class="play" id="btn-4k-l2">Layer 2 (FastV)</button>
-    <button class="play" id="btn-4k-deep" style="border-color:#fff;">Layer 19–26 (Ours)</button>
-    <div class="layer-stat" id="l4k-stat" style="min-width:130px;"></div>
+
+  <div class="track" id="track-4k" style="display:none;">
+    <button class="ctrl" id="b4-l2">Pass 1 · L02 (FastV)</button>
+    <button class="ctrl" id="b4-l26">Pass 1 · L19/20/26</button>
+    <button class="ctrl on" id="b4-p2">Pass 2 · 1:1 Crop</button>
+    <div class="stat" id="l4-stat" style="min-width:160px;"></div>
   </div>
+
   <div class="verdict" id="verdict"></div>
 </div>
 
@@ -140,18 +145,19 @@ const canvas = document.getElementById('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setClearColor(0x0a0a0b, 1);
+renderer.setClearColor(0x09090b, 1);
 
 const scene = new THREE.Scene();
+scene.add(new THREE.AmbientLight(0xffffff, 1.0));
 
 const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(0.0, 7.6, 11.4);
+camera.position.set(0.0, 7.4, 10.6);
 
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
-controls.dampingFactor = 0.06;
-controls.target.set(0.0, 0.65, 0.25);
-controls.minDistance = 4.5;
+controls.dampingFactor = 0.065;
+controls.target.set(0.0, 0.55, 0.15);
+controls.minDistance = 4.2;
 controls.maxDistance = 24;
 controls.maxPolarAngle = Math.PI * 0.48;
 
@@ -162,22 +168,35 @@ window.addEventListener('resize', () => {
 });
 
 const texLoader = new THREE.TextureLoader();
-const loadTex = (url) => new Promise((res, rej) => texLoader.load(url, t => {
+const loadImg = (url) => new Promise((res, rej) => {
+  const im = new Image();
+  im.crossOrigin = 'anonymous';
+  im.onload = () => res(im);
+  im.onerror = rej;
+  im.src = url;
+});
+
+// Downsample photograph to the EXACT pixel dimensions Qwen2.5-VL ViT receives in Pass 1:
+// each merged visual token = exact 28 x 28 px block!
+function makeExactTokenTex(img, hTok, wTok) {
+  const c = document.createElement('canvas');
+  c.width = wTok * 28;
+  c.height = hTok * 28;
+  const cx = c.getContext('2d');
+  cx.imageSmoothingEnabled = true;
+  cx.imageSmoothingQuality = 'high';
+  cx.drawImage(img, 0, 0, c.width, c.height);
+  const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  res(t);
-}, undefined, rej));
+  return t;
+}
 
-// Bilinear sampler for smooth 2D attention grid
-function sample2D(mat, u, v) {
-  const h = mat.length, w = mat[0].length;
-  const x = Math.max(0, Math.min(w - 1, u * (w - 1)));
-  const y = Math.max(0, Math.min(h - 1, v * (h - 1)));
-  const x0 = Math.floor(x), x1 = Math.min(w - 1, x0 + 1);
-  const y0 = Math.floor(y), y1 = Math.min(h - 1, y0 + 1);
-  const fx = x - x0, fy = y - y0;
-  return (mat[y0][x0] * (1 - fx) + mat[y0][x1] * fx) * (1 - fy) +
-         (mat[y1][x0] * (1 - fx) + mat[y1][x1] * fx) * fy;
+function makeTex(img) {
+  const t = new THREE.CanvasTexture(img);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
 }
 
 function normGrid(mat) {
@@ -187,248 +206,208 @@ function normGrid(mat) {
   return mat.map(r => r.map(v => (v - mn) / sp));
 }
 
-// ==================== SCENE OBJECTS ====================
-const W = 9.2, D = 5.98;
-const SEG_X = 64, SEG_Z = 42;
-
-// 1. Base Photograph Plane (shows blurry Uniform-512 view underneath!)
-const baseGeo = new THREE.PlaneGeometry(W, D);
-baseGeo.rotateX(-Math.PI / 2);
-const baseMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-scene.add(baseMesh);
-
-// Hairline frame around photograph
-const borderLine = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.BoxGeometry(W + 0.01, 0.005, D + 0.01)),
-  new THREE.LineBasicMaterial({ color: 0x2e2e33 })
-);
-scene.add(borderLine);
-
-// 2. SINGLE Clean 3D Orthogonal Quad-Grid Topographic Surface (no triangle diagonals!)
-const surfGeo = new THREE.PlaneGeometry(W, D, SEG_X, SEG_Z);
-surfGeo.rotateX(-Math.PI / 2);
-const surfPos = surfGeo.attributes.position;
-const surfCols = new Float32Array(surfPos.count * 3);
-surfGeo.setAttribute('color', new THREE.BufferAttribute(surfCols, 3));
-
-const surfFill = new THREE.Mesh(
-  surfGeo,
-  new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.16,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  })
-);
-surfFill.position.y = 0.06;
-scene.add(surfFill);
-
-// Build explicit horizontal + vertical quad-grid index buffer so every cell is a crisp square (zero diagonals)
-const gridIndices = [];
-const stride = SEG_X + 1;
-for (let r = 0; r <= SEG_Z; r++) {
-  for (let c = 0; c < SEG_X; c++) {
-    const a = r * stride + c;
-    gridIndices.push(a, a + 1);
-  }
-}
-for (let c = 0; c <= SEG_X; c++) {
-  for (let r = 0; r < SEG_Z; r++) {
-    const a = r * stride + c;
-    gridIndices.push(a, a + stride);
-  }
-}
-const quadGeo = new THREE.BufferGeometry();
-quadGeo.setAttribute('position', surfPos);
-quadGeo.setAttribute('color', surfGeo.attributes.color);
-quadGeo.setIndex(gridIndices);
-const surfWire = new THREE.LineSegments(
-  quadGeo,
-  new THREE.LineBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.82,
-    depthWrite: false,
-  })
-);
-surfWire.position.y = 0.065;
-scene.add(surfWire);
-
-// 3. Physical 3D Optical Magnifying Lens (lifts razor-sharp 1:1 native pixels cleanly off the peak!)
-const lensGroup = new THREE.Group();
-const lensPlateGeo = new THREE.PlaneGeometry(1, 1);
-lensPlateGeo.rotateX(-Math.PI / 2);
-const lensMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1.0 });
-const lensPlate = new THREE.Mesh(lensPlateGeo, lensMat);
-lensGroup.add(lensPlate);
-
-const lensBorder = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.008, 1)),
-  new THREE.LineBasicMaterial({ color: 0xffffff })
-);
-lensGroup.add(lensBorder);
-
-// 4 Crisp vertical drop-lines connecting the lifted 1:1 crop back to its exact footprint on the image
-const dropLineGeo = new THREE.BufferGeometry();
-dropLineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
-const dropLines = new THREE.LineSegments(
-  dropLineGeo,
-  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.48 })
-);
-scene.add(dropLines);
-
-// Footprint rectangle on the image floor
-const footRect = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.006, 1)),
-  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 })
-);
-scene.add(footRect);
-scene.add(lensGroup);
-
-// ==================== STATE ====================
+// ==================== DISCRETE REAL ViT TOKEN TILE DECK ====================
+// Every single tile is 1-to-1 with ONE real merged visual token (28x28 px) in Qwen2.5-VL-7B!
 let DATA = null;
 let mode = '8k'; // '8k' | '4k'
-let layerFloat = 2.0; // 0..27 continuous
+let layerFloat = 2.0;
+let pass2 = false; // false = Pass 1 (Coarse overview L0..26), true = Pass 2 (1:1 Native Crop appended to Prefix-KV)
 let playing = false;
-let fourKDeep = true;
+let fourKStage = 'p2'; // 'l2' | 'l26' | 'p2'
+
+const W = 9.4;
+let tileGroup = new THREE.Group();
+scene.add(tileGroup);
+
+// Individual real token meshes (each tile shows its exact UV slice of the Pass-1 ViT input image!)
+let tiles = []; // { mesh, mat, r, c, cx, cz, inBox }
+let curH = 14, curW = 20, curD = 6.1;
+
+// Pass-2 Native 1:1 Crop Plate + exact 4 corner projection lines
+const cropGroup = new THREE.Group();
+const cropMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1.0 });
+const cropGeo = new THREE.PlaneGeometry(1, 1);
+cropGeo.rotateX(-Math.PI / 2);
+const cropMesh = new THREE.Mesh(cropGeo, cropMat);
+cropGroup.add(cropMesh);
+
+const cropFrame = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.012, 1)),
+  new THREE.LineBasicMaterial({ color: 0xffffff })
+);
+cropGroup.add(cropFrame);
+scene.add(cropGroup);
+
+// Exact ROI rectangle on the coarse tile deck + 4 drop rays
+const roiFoot = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.008, 1)),
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })
+);
+scene.add(roiFoot);
+
+const rayGeo = new THREE.BufferGeometry();
+rayGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
+const rayLines = new THREE.LineSegments(
+  rayGeo,
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 })
+);
+scene.add(rayLines);
+
+// Smooth animated transition scalar for Pass 2 crop elevation (0 -> 1)
+let pass2Anim = 0.0;
+
 let maps8kNorm = [];
 let map4kL2 = null, map4kDeep = null;
-const TEX = {};
+const ASSETS = {};
 
-// Build blurred peripheral texture of 8K overview on canvas so the base image visually matches Uniform-512!
-function makeBlurredTex(img, blocksX = 48) {
-  const c = document.createElement('canvas');
-  const aspect = img.naturalHeight / img.naturalWidth;
-  c.width = blocksX;
-  c.height = Math.round(blocksX * aspect);
-  const cx = c.getContext('2d');
-  cx.drawImage(img, 0, 0, c.width, c.height);
+function rebuildTokenDeck(hTok, wTok, aspectHW, exactViTTex, boxNorm) {
+  // Dispose previous tiles cleanly
+  for (const t of tiles) {
+    t.mesh.geometry.dispose();
+    t.mat.dispose();
+  }
+  scene.remove(tileGroup);
+  tileGroup = new THREE.Group();
+  scene.add(tileGroup);
+  tiles = [];
 
-  const up = document.createElement('canvas');
-  up.width = 1280;
-  up.height = Math.round(1280 * aspect);
-  const ux = up.getContext('2d');
-  ux.imageSmoothingEnabled = true;
-  ux.filter = 'blur(2.2px)';
-  ux.drawImage(c, 0, 0, up.width, up.height);
-  const t = new THREE.CanvasTexture(up);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  curH = hTok; curW = wTok;
+  curD = W * aspectHW;
+
+  const gap = 0.018;
+  const tw = (W / wTok) - gap;
+  const td = (curD / hTok) - gap;
+  const [bx1, by1, bx2, by2] = boxNorm;
+
+  const sideMat = new THREE.MeshBasicMaterial({ color: 0x1e1e24 });
+
+  for (let r = 0; r < hTok; r++) {
+    for (let c = 0; c < wTok; c++) {
+      const geo = new THREE.BoxGeometry(tw, 0.032, td);
+
+      // Assign exact UV slice ONLY to top face (+Y is face group 2: vertices 8..11 in BoxGeometry)
+      const u0 = c / wTok, u1 = (c + 1) / wTok;
+      const v0 = 1.0 - (r + 1) / hTok, v1 = 1.0 - r / hTok;
+      const uv = geo.attributes.uv;
+      uv.setXY(8, u0, v1);
+      uv.setXY(9, u1, v1);
+      uv.setXY(10, u0, v0);
+      uv.setXY(11, u1, v0);
+
+      const topMat = new THREE.MeshBasicMaterial({ map: exactViTTex, color: new THREE.Color(1, 1, 1) });
+      const mesh = new THREE.Mesh(geo, [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]);
+
+      const cx = ((c + 0.5) / wTok - 0.5) * W;
+      const cz = ((r + 0.5) / hTok - 0.5) * curD;
+      mesh.position.set(cx, 0, cz);
+      tileGroup.add(mesh);
+
+      const nu = (c + 0.5) / wTok, nv = (r + 0.5) / hTok;
+      const inBox = (nu >= bx1 && nu <= bx2 && nv >= by1 && nv <= by2);
+      tiles.push({ mesh, mat: topMat, r, c, cx, cz, inBox });
+    }
+  }
 }
 
-function updateSurfaceAndLens() {
-  if (!DATA) return;
+function updateTokenDeck() {
+  if (!DATA || tiles.length === 0) return;
 
-  let gridA, gridB, frac;
-  let liftAmount = 0; // 0 = no lens lock yet, 1 = crisp lifted 1:1 crop
-  let boxNorm; // [x1, y1, x2, y2]
-
+  let gridA, gridB, frac, rawSnr, boxNorm;
   if (mode === '8k') {
     const l0 = Math.floor(Math.max(0, Math.min(27, layerFloat)));
     const l1 = Math.min(27, l0 + 1);
     frac = layerFloat - l0;
     gridA = maps8kNorm[l0];
     gridB = maps8kNorm[l1];
-    // Literal router trigger window: our router reads {19, 20, 26}
-    liftAmount = Math.max(0, Math.min(1, (layerFloat - 18.2) / 2.2));
+    const snrs = DATA.scene_8k.layers_28_snr;
+    rawSnr = snrs[l0] * (1 - frac) + snrs[l1] * frac;
     boxNorm = DATA.scene_8k.roi_norm;
   } else {
-    gridA = fourKDeep ? map4kDeep : map4kL2;
+    const deep = (fourKStage !== 'l2');
+    gridA = deep ? map4kDeep : map4kL2;
     gridB = gridA;
     frac = 0;
-    liftAmount = fourKDeep ? 1.0 : 0.0;
+    rawSnr = deep ? 9.4 : 2.1;
     const seg = DATA.street_4k[0];
     const [ow, oh] = seg.orig_wh;
     const [x1, y1, x2, y2] = seg.crop_box_px;
     boxNorm = [x1 / ow, y1 / oh, x2 / ow, y2 / oh];
   }
 
-  const grounded = mode === '8k' ? (layerFloat >= 14.0) : fourKDeep;
-  // Scale height literally by raw H100 spatial SNR (max/mean: 2.08 at L2 -> 6.87 at L14 -> 10.20 at L19/L26)
-  let rawSnr = 10.2;
-  if (mode === '8k') {
-    const l0 = Math.floor(Math.max(0, Math.min(27, layerFloat)));
-    const l1 = Math.min(27, l0 + 1);
-    const snrs = DATA.scene_8k.layers_28_snr;
-    rawSnr = snrs[l0] * (1 - frac) + snrs[l1] * frac;
-  } else {
-    rawSnr = fourKDeep ? 9.5 : 2.1;
+  // Literal linear scaling by real H100 spatial SNR (max/mean: 2.08 at L2 -> 6.87 at L14 -> 10.20 at L19/L26)
+  const maxLift = (rawSnr / 10.2) * 1.95;
+  const isPass2Visual = pass2Anim > 0.01;
+  const ease2 = pass2Anim * pass2Anim * (3 - 2 * pass2Anim);
+
+  // Move every discrete real ViT token tile to its exact real H100 self-attention height!
+  for (const t of tiles) {
+    const vA = gridA[t.r][t.c];
+    const vB = gridB[t.r][t.c];
+    const val = vA * (1 - frac) + vB * frac;
+
+    // During Pass 2, the coarse Prefix-KV tiles settle cleanly to the base plane (cached!),
+    // while the 1:1 native crop plate rises smoothly from the selected ROI!
+    const h = val * maxLift * (1.0 - 0.85 * ease2);
+    t.mesh.position.y = h;
+
+    // Brightness: high-attention tokens stay 100% crisp; low-attention background dims subtly so peaks read instantly
+    const dim = isPass2Visual
+      ? (t.inBox ? 0.95 : 0.42)
+      : (0.34 + 0.66 * Math.pow(val, 0.72));
+    t.mat.color.setRGB(dim, dim, dim);
   }
-  const maxH = (rawSnr / 10.2) * 2.55;
 
-  // Morph every vertex linearly from the real H100 attention grid (zero artificial step or gamma hack!)
-  for (let i = 0; i < surfPos.count; i++) {
-    const px = surfPos.getX(i);
-    const pz = surfPos.getZ(i);
-    const u = (px + W * 0.5) / W;
-    const v = (pz + D * 0.5) / D;
-    const val = sample2D(gridA, u, v) * (1 - frac) + sample2D(gridB, u, v) * frac;
-    surfPos.setY(i, val * maxH);
-
-    // Restrained monochrome white wireframe + subtle amber peak when grounded
-    if (!grounded) {
-      const b = 0.14 + 0.52 * val;
-      surfCols[i * 3] = b * 1.15;
-      surfCols[i * 3 + 1] = b * 0.72;
-      surfCols[i * 3 + 2] = b * 0.68;
-    } else {
-      const b = 0.10 + 0.90 * val;
-      surfCols[i * 3] = Math.min(1, b * 1.05);
-      surfCols[i * 3 + 1] = Math.min(1, b * (0.85 + 0.15 * val));
-      surfCols[i * 3 + 2] = Math.min(1, b * (0.65 + 0.35 * val));
-    }
-  }
-  surfPos.needsUpdate = true;
-  surfGeo.attributes.color.needsUpdate = true;
-
-  // Position & scale the lifted 1:1 native optical lens directly over the exact ROI
+  // Exact ROI box & Pass-2 1:1 Native Crop Plate
   const [x1, y1, x2, y2] = boxNorm;
   const fw = (x2 - x1) * W;
-  const fd = (y2 - y1) * D;
+  const fd = (y2 - y1) * curD;
   const cx = ((x1 + x2) * 0.5 - 0.5) * W;
-  const cz = ((y1 + y2) * 0.5 - 0.5) * D;
+  const cz = ((y1 + y2) * 0.5 - 0.5) * curD;
 
-  footRect.scale.set(fw, 1, fd);
-  footRect.position.set(cx, 0.01, cz);
-  footRect.material.opacity = 0.25 + 0.65 * liftAmount;
+  const showFoot = (mode === '8k' ? (layerFloat >= 14.0 || pass2) : (fourKStage !== 'l2'));
+  roiFoot.visible = showFoot;
+  roiFoot.scale.set(fw, 1, fd);
+  roiFoot.position.set(cx, 0.02, cz);
 
-  const ease = liftAmount * liftAmount * (3 - 2 * liftAmount);
-  const mag = 1.0 + 0.68 * ease; // Gently magnifies 1.68x as it lifts off the peak
-  const liftY = 0.02 + 2.55 * ease;
+  cropGroup.visible = ease2 > 0.01;
+  rayLines.visible = ease2 > 0.03;
+  if (ease2 > 0.01) {
+    const mag = 1.0 + 0.72 * ease2;
+    const liftY = 0.04 + 2.15 * ease2;
+    cropGroup.position.set(cx, liftY, cz);
+    cropGroup.scale.set(fw * mag, 1, fd * mag);
+    cropMat.opacity = Math.min(1, ease2 * 1.4);
 
-  lensGroup.visible = ease > 0.02;
-  lensGroup.position.set(cx, liftY, cz);
-  lensGroup.scale.set(fw * mag, 1, fd * mag);
-  lensMat.opacity = ease;
-
-  // Update 4 crisp drop lines from lifted lens corners to exact floor footprint corners
-  dropLines.visible = ease > 0.04;
-  const dp = dropLineGeo.attributes.position.array;
-  const fHalfW = fw * 0.5, fHalfD = fd * 0.5;
-  const lHalfW = fw * mag * 0.5, lHalfD = fd * mag * 0.5;
-  const signs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-  for (let k = 0; k < 4; k++) {
-    const [sx, sz] = signs[k];
-    const baseI = k * 6;
-    dp[baseI]     = cx + sx * fHalfW; dp[baseI + 1] = 0.01;  dp[baseI + 2] = cz + sz * fHalfD;
-    dp[baseI + 3] = cx + sx * lHalfW; dp[baseI + 4] = liftY; dp[baseI + 5] = cz + sz * lHalfD;
+    const dp = rayGeo.attributes.position.array;
+    const fhw = fw * 0.5, fhd = fd * 0.5;
+    const lhw = fw * mag * 0.5, lhd = fd * mag * 0.5;
+    const signs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (let k = 0; k < 4; k++) {
+      const [sx, sz] = signs[k];
+      const bi = k * 6;
+      dp[bi]     = cx + sx * fhw; dp[bi + 1] = 0.02;  dp[bi + 2] = cz + sz * fhd;
+      dp[bi + 3] = cx + sx * lhw; dp[bi + 4] = liftY; dp[bi + 5] = cz + sz * lhd;
+    }
+    rayGeo.attributes.position.needsUpdate = true;
   }
-  dropLineGeo.attributes.position.needsUpdate = true;
 
-  // Update minimal single-line readout
+  // Minimal readout
   if (mode === '8k') {
     const lInt = Math.round(layerFloat);
     const rec = DATA.phase_curve_512[lInt];
-    const note = lInt === 2 ? 'FastV prunes' : (lInt < 14 ? 'ungrounded' : (lInt === 26 ? 'peak' : 'grounded'));
-    document.getElementById('l-stat').innerHTML = `Layer <b>${String(lInt).padStart(2, '0')}/27</b> · ${rec.toFixed(1)}% (${note})`;
+    const snr = DATA.scene_8k.layers_28_snr[lInt];
+    document.getElementById('l-stat').innerHTML = pass2
+      ? `<b>Pass 2</b> · +1:1 8K crop appended (512t)`
+      : `<b>Pass 1 · L${String(lInt).padStart(2, '0')}</b> · SNR ${snr.toFixed(1)}× · R@1 ${rec.toFixed(1)}%`;
   } else {
-    document.getElementById('l4k-stat').innerHTML = fourKDeep ? '<b>L19/20/26</b> · locked' : '<b>L02</b> · blind';
+    document.getElementById('l4-stat').innerHTML =
+      fourKStage === 'l2' ? `<b>Pass 1 · L02</b> · blind (FastV)`
+      : (fourKStage === 'l26' ? `<b>Pass 1 · L19/20/26</b> · target lock`
+      : `<b>Pass 2</b> · +220 native 4K tok`);
   }
 }
 
-function syncModeUI() {
+function setupScene() {
   document.getElementById('sc-8k').classList.toggle('on', mode === '8k');
   document.getElementById('sc-4k').classList.toggle('on', mode === '4k');
   document.getElementById('track-8k').style.display = mode === '8k' ? 'flex' : 'none';
@@ -436,56 +415,83 @@ function syncModeUI() {
 
   if (mode === '8k') {
     const s = DATA.scene_8k;
-    baseMat.map = TEX.s8k_blur;
-    lensMat.map = TEX.s8k_native;
-    baseMat.needsUpdate = true;
-    lensMat.needsUpdate = true;
-    document.getElementById('q-text').innerHTML = `<span>8K · 7680×4992</span>“${s.question}”`;
+    const [ht, wt] = s.grid_hw; // exact 14 x 20 = 280 real tokens!
+    rebuildTokenDeck(ht, wt, s.orig_size[1] / s.orig_size[0], ASSETS.s8k_vit_tex, s.roi_norm);
+    cropMat.map = ASSETS.s8k_native_tex;
+    cropMat.needsUpdate = true;
+    document.getElementById('q-text').innerHTML = `<span class="meta">8K · 7680×4992 · ${ht}×${wt} ViT tokens</span>“${s.question}”`;
     document.getElementById('verdict').innerHTML = `
-      <span class="v-bad">Uniform-512: <b>TOPTRACER</b></span>
-      <span class="v-bad">Capped-3584 (${s.nat3584_ms}ms): <b>TITLEIST</b></span>
-      <span class="v-ok">Prefix-KV 512t (${s.ours_ms}ms): <b>${s.pred_ours_text}</b></span>
+      <span class="bad">Uniform-512: <b>TOPTRACER</b></span>
+      <span class="bad">Capped-3584 (${s.nat3584_ms}ms): <b>TITLEIST</b></span>
+      <span class="ok">Prefix-KV (${s.ours_ms}ms): <b>${s.pred_ours_text}</b></span>
     `;
+    document.getElementById('btn-pass2').classList.toggle('on', pass2);
   } else {
     const seg = DATA.street_4k[0];
-    baseMat.map = TEX.ts_blur;
-    lensMat.map = TEX.ts_native;
-    baseMat.needsUpdate = true;
-    lensMat.needsUpdate = true;
-    document.getElementById('q-text').innerHTML = `<span>4K · 3840×2160</span>“${seg.question}”`;
+    const ht = seg.deep_map.length, wt = seg.deep_map[0].length; // exact real H100 grid!
+    const [ow, oh] = seg.orig_wh;
+    const [x1, y1, x2, y2] = seg.crop_box_px;
+    rebuildTokenDeck(ht, wt, oh / ow, ASSETS.ts_vit_tex, [x1 / ow, y1 / oh, x2 / ow, y2 / oh]);
+    cropMat.map = ASSETS.ts_native_tex;
+    cropMat.needsUpdate = true;
+    document.getElementById('q-text').innerHTML = `<span class="meta">4K · 3840×2160 · ${ht}×${wt} ViT tokens</span>“${seg.question}”`;
     document.getElementById('verdict').innerHTML = `
-      <span class="v-bad">Uniform-512: <b>${seg.uniform512_answer}</b></span>
-      <span class="v-ok">Prefix-KV (${seg.ours_prefill_ms}ms vs ${seg.capped_highres_prefill_ms}ms): <b>${seg.ours_answer}</b></span>
+      <span class="bad">Uniform-512: <b>${seg.uniform512_answer}</b></span>
+      <span class="ok">Prefix-KV (${seg.ours_prefill_ms}ms vs ${seg.capped_highres_prefill_ms}ms): <b>${seg.ours_answer}</b></span>
     `;
-    document.getElementById('btn-4k-l2').style.borderColor = fourKDeep ? 'rgba(255,255,255,0.22)' : '#fff';
-    document.getElementById('btn-4k-deep').style.borderColor = fourKDeep ? '#fff' : 'rgba(255,255,255,0.22)';
+    sync4kButtons();
   }
-  updateSurfaceAndLens();
+  updateTokenDeck();
 }
 
-// Controls
+function sync4kButtons() {
+  document.getElementById('b4-l2').classList.toggle('on', fourKStage === 'l2');
+  document.getElementById('b4-l26').classList.toggle('on', fourKStage === 'l26');
+  document.getElementById('b4-p2').classList.toggle('on', fourKStage === 'p2');
+  pass2 = (fourKStage === 'p2');
+}
+
+// Event bindings
 const sl = document.getElementById('sl');
 const btnPlay = document.getElementById('btn-play');
+const btnP2 = document.getElementById('btn-pass2');
+
 sl.addEventListener('input', () => {
   playing = false; btnPlay.textContent = 'Play';
+  pass2 = false; btnP2.classList.remove('on');
   layerFloat = Number(sl.value);
-  updateSurfaceAndLens();
+  updateTokenDeck();
 });
+
+btnP2.addEventListener('click', () => {
+  playing = false; btnPlay.textContent = 'Play';
+  pass2 = !pass2;
+  if (pass2) { layerFloat = 26.0; sl.value = '26'; }
+  btnP2.classList.toggle('on', pass2);
+  updateTokenDeck();
+});
+
 btnPlay.addEventListener('click', () => {
   if (playing) { playing = false; btnPlay.textContent = 'Play'; return; }
-  if (layerFloat >= 26.2) layerFloat = 0.0;
+  layerFloat = 0.0; sl.value = '0';
+  pass2 = false; btnP2.classList.remove('on');
   playing = true; btnPlay.textContent = 'Pause';
 });
-document.getElementById('sc-8k').onclick = () => { mode = '8k'; syncModeUI(); };
-document.getElementById('sc-4k').onclick = () => { playing = false; btnPlay.textContent = 'Play'; mode = '4k'; syncModeUI(); };
-document.getElementById('btn-4k-l2').onclick = () => { fourKDeep = false; syncModeUI(); };
-document.getElementById('btn-4k-deep').onclick = () => { fourKDeep = true; syncModeUI(); };
+
+document.getElementById('sc-8k').onclick = () => { playing = false; btnPlay.textContent = 'Play'; mode = '8k'; setupScene(); };
+document.getElementById('sc-4k').onclick = () => { playing = false; btnPlay.textContent = 'Play'; mode = '4k'; setupScene(); };
+document.getElementById('b4-l2').onclick = () => { fourKStage = 'l2'; sync4kButtons(); updateTokenDeck(); };
+document.getElementById('b4-l26').onclick = () => { fourKStage = 'l26'; sync4kButtons(); updateTokenDeck(); };
+document.getElementById('b4-p2').onclick = () => { fourKStage = 'p2'; sync4kButtons(); updateTokenDeck(); };
 
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     e.preventDefault();
     if (mode === '8k') btnPlay.click();
-    else { fourKDeep = !fourKDeep; syncModeUI(); }
+    else {
+      fourKStage = fourKStage === 'l2' ? 'l26' : (fourKStage === 'l26' ? 'p2' : 'l2');
+      sync4kButtons(); updateTokenDeck();
+    }
   }
 });
 
@@ -496,14 +502,25 @@ function animate(now) {
   lastT = now;
 
   if (playing && mode === '8k') {
-    layerFloat = Math.min(26.0, layerFloat + dt * 5.2);
+    layerFloat = Math.min(26.0, layerFloat + dt * 5.0);
     sl.value = String(layerFloat);
-    updateSurfaceAndLens();
     if (layerFloat >= 26.0) {
       playing = false;
       btnPlay.textContent = 'Play';
+      pass2 = true;
+      btnP2.classList.add('on');
     }
+    updateTokenDeck();
   }
+
+  // Smoothly animate Pass 2 crop elevation & tile settling
+  const targetP2 = pass2 ? 1.0 : 0.0;
+  if (Math.abs(pass2Anim - targetP2) > 0.002) {
+    pass2Anim += (targetP2 - pass2Anim) * Math.min(1, dt * 6.5);
+    if (Math.abs(pass2Anim - targetP2) <= 0.002) pass2Anim = targetP2;
+    updateTokenDeck();
+  }
+
   controls.update();
   renderer.render(scene, camera);
 }
@@ -514,26 +531,32 @@ async function init() {
   map4kL2 = normGrid(DATA.street_4k[0].l2_map);
   map4kDeep = normGrid(DATA.street_4k[0].deep_map);
 
-  const [t8Over, t8Nat, t4Per, t4Nat] = await Promise.all([
-    loadTex('assets/s8k_overview.webp'),
-    loadTex('assets/s8k_native_roi.webp'),
-    loadTex('assets/ts_broadway_periph.webp'),
-    loadTex('assets/ts_broadway_crop_native.webp'),
+  const [im8Over, im8Nat, im4Over, im4Nat] = await Promise.all([
+    loadImg('assets/s8k_overview.webp'),
+    loadImg('assets/s8k_native_roi.webp'),
+    loadImg('assets/ts_broadway_4k.webp'),
+    loadImg('assets/ts_broadway_crop_native.webp'),
   ]);
-  TEX.s8k_blur = makeBlurredTex(t8Over.image, 44);
-  TEX.s8k_native = t8Nat;
-  TEX.ts_blur = t4Per;
-  TEX.ts_native = t4Nat;
 
-  // Support ?layer=26 URL param; default starts at Layer 2 so pressing Space / Play reveals the Layer-14 snap!
+  const [h8, w8] = DATA.scene_8k.grid_hw;
+  const h4 = DATA.street_4k[0].deep_map.length;
+  const w4 = DATA.street_4k[0].deep_map[0].length;
+  ASSETS.s8k_vit_tex = makeExactTokenTex(im8Over, h8, w8);
+  ASSETS.s8k_native_tex = makeTex(im8Nat);
+  ASSETS.ts_vit_tex = makeExactTokenTex(im4Over, h4, w4);
+  ASSETS.ts_native_tex = makeTex(im4Nat);
+
   const qp = new URLSearchParams(window.location.search);
   if (qp.get('scene') === '4k') mode = '4k';
-  if (qp.get('layer') !== null) layerFloat = Math.max(0, Math.min(27, Number(qp.get('layer'))));
-  else layerFloat = 2.0;
-  sl.value = String(layerFloat);
+  if (qp.get('layer') !== null) {
+    layerFloat = Math.max(0, Math.min(27, Number(qp.get('layer'))));
+    sl.value = String(layerFloat);
+  }
+  if (qp.get('pass') === '2') { pass2 = true; pass2Anim = 1.0; layerFloat = 26.0; sl.value = '26'; }
+  if (qp.get('stage')) { fourKStage = qp.get('stage'); pass2 = (fourKStage === 'p2'); pass2Anim = pass2 ? 1.0 : 0.0; }
 
   document.getElementById('load').remove();
-  syncModeUI();
+  setupScene();
   requestAnimationFrame(animate);
 }
 init();
